@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FTP Video Crawler Demo</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🎬 Video Crawler</h1>
+            <p class="subtitle">Discover video files on FTP and HTTP servers</p>
+        </header>
+
+        <main>
+            <!-- Crawl Form -->
+            <section class="crawl-section">
+                <div class="card">
+                    <h2>Start Crawl</h2>
+                    <form id="crawlForm">
+                        <div class="form-group">
+                            <label for="ftpUrl">Server URL (FTP or HTTP)</label>
+                            <input
+                                type="text"
+                                id="ftpUrl"
+                                name="ftpUrl"
+                                placeholder="http://ftp.ctgfun.com/ or ftp://ftp.example.com"
+                                required
+                            >
+                            <small>Supports: ftp://, http://, https:// | Example: http://ftp.ctgfun.com/</small>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="maxPages">Max Pages to Crawl</label>
+                            <input
+                                type="number"
+                                id="maxPages"
+                                name="maxPages"
+                                value="5"
+                                min="1"
+                                max="20"
+                            >
+                        </div>
+
+                        <button type="submit" id="crawlBtn" class="btn btn-primary">
+                            Start Crawl
+                        </button>
+                    </form>
+
+                    <!-- Loading Indicator -->
+                    <div id="loadingIndicator" class="loading-indicator hidden">
+                        <div class="spinner"></div>
+                        <p>Crawling server...</p>
+                    </div>
+
+                    <!-- Status Message -->
+                    <div id="statusMessage" class="status-message hidden"></div>
+                </div>
+            </section>
+
+            <!-- Results Section -->
+            <section class="results-section">
+                <div class="card">
+                    <div class="results-header">
+                        <h2>Discovered Videos</h2>
+                        <div id="resultsSummary" class="results-summary hidden">
+                            <span class="badge" id="pagesScanned">0 pages</span>
+                            <span class="badge" id="videosFound">0 videos</span>
+                        </div>
+                    </div>
+
+                    <!-- Results Table -->
+                    <div id="resultsContainer" class="hidden">
+                        <div class="table-container">
+                            <table id="resultsTable">
+                                <thead>
+                                    <tr>
+                                        <th>#</th>
+                                        <th>File Name</th>
+                                        <th>Size</th>
+                                        <th>Format</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="resultsBody">
+                                    <!-- Results will be inserted here -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Empty State -->
+                    <div id="emptyState" class="empty-state">
+                        <p>No videos found yet. Start a crawl to discover video files!</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Video Crawler Demo | FTP + HTTP Support | Built with Node.js + Express</p>
+        </footer>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

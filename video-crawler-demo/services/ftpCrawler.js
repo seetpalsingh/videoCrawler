@@ -1,0 +1,170 @@
+const { Client } = require('basic-ftp');
+
+class FTPCrawler {
+  constructor() {
+    this.videoExtensions = ['.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ogv', '.flv', '.wmv'];
+  }
+
+  /**
+   * Check if a filename is a video file
+   */
+  isVideoFile(filename) {
+    const lowerName = filename.toLowerCase();
+    return this.videoExtensions.some(ext => lowerName.endsWith(ext));
+  }
+
+  /**
+   * Format bytes to human-readable size
+   */
+  formatSize(bytes) {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  }
+
+  /**
+   * Clean and decode filename to make it human-readable
+   */
+  cleanFilename(filename) {
+    try {
+      // Decode URL encoding
+      let cleaned = decodeURIComponent(filename);
+
+      // Remove common encoding artifacts
+      cleaned = cleaned.replace(/%20/g, ' ');
+
+      // Clean up multiple spaces
+      cleaned = cleaned.replace(/\s+/g, ' ').trim();
+
+      return cleaned;
+    } catch (error) {
+      // If decoding fails, return original
+      return filename;
+    }
+  }
+
+  /**
+   * Recursively list files in FTP directory
+   */
+  async recursiveList(client, path, currentDepth, maxDepth, pagesScanned) {
+    if (currentDepth > maxDepth || pagesScanned.count >= maxDepth) {
+      return [];
+    }
+
+    try {
+      console.log(`Scanning directory: ${path} (depth: ${currentDepth})`);
+      pagesScanned.count++;
+
+      const items = await client.list(path);
+      let allFiles = [];
+
+      for (const item of items) {
+        const fullPath = path === '/' ? `/${item.name}` : `${path}/${item.name}`;
+
+        if (item.isDirectory) {
+          // Recursively scan subdirectories
+          if (currentDepth < maxDepth && pagesScanned.count < maxDepth) {
+            const subFiles = await this.recursiveList(
+              client,
+              fullPath,
+              currentDepth + 1,
+              maxDepth,
+              pagesScanned
+            );
+            allFiles = allFiles.concat(subFiles);
+          }
+        } else if (item.isFile && this.isVideoFile(item.name)) {
+          // Add video file to results
+          const cleanedName = this.cleanFilename(item.name);
+          allFiles.push({
+            name: cleanedName,
+            rawName: item.name,
+            path: fullPath,
+            size: item.size,
+            sizeFormatted: this.formatSize(item.size),
+            modifiedAt: item.modifiedAt
+          });
+        }
+      }
+
+      return allFiles;
+    } catch (error) {
+      console.error(`Error scanning ${path}:`, error.message);
+      return [];
+    }
+  }
+
+  /**
+   * Parse FTP URL to extract host, port, user, password
+   */
+  parseFtpUrl(ftpUrl) {
+    try {
+      const url = new URL(ftpUrl);
+      return {
+        host: url.hostname,
+        port: url.port ? parseInt(url.port) : 21,
+        user: url.username || 'anonymous',
+        password: url.password || 'anonymous@'
+      };
+    } catch (error) {
+      throw new Error('Invalid FTP URL format');
+    }
+  }
+
+  /**
+   * Main crawl function
+   */
+  async crawl(ftpUrl, maxPages = 5) {
+    const client = new Client();
+    client.ftp.timeout = 30000; // 30 second timeout
+
+    const pagesScanned = { count: 0 };
+    const videos = [];
+
+    try {
+      // Parse FTP URL
+      const { host, port, user, password } = this.parseFtpUrl(ftpUrl);
+
+      console.log(`Connecting to FTP: ${host}:${port} as ${user}`);
+
+      // Connect to FTP server
+      await client.access({
+        host,
+        port,
+        user,
+        password,
+        secure: false
+      });
+
+      console.log('Connected successfully!');
+
+      // Start recursive crawl from root
+      const foundVideos = await this.recursiveList(client, '/', 0, maxPages, pagesScanned);
+
+      // Add full URL to each video
+      foundVideos.forEach(video => {
+        video.url = `ftp://${host}:${port}${video.path}`;
+      });
+
+      return {
+        success: true,
+        pagesScanned: pagesScanned.count,
+        videosFound: foundVideos.length,
+        videos: foundVideos
+      };
+
+    } catch (error) {
+      console.error('FTP Crawl Error:', error);
+      return {
+        success: false,
+        error: error.message || 'Failed to connect to FTP server'
+      };
+    } finally {
+      client.close();
+    }
+  }
+}
+
+module.exports = FTPCrawler;
