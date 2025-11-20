@@ -1,12 +1,15 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
 const { URL } = require('url');
+const { extractTitle } = require('../utils/titleExtractor');
 
 class HTTPCrawler {
   constructor() {
     this.videoExtensions = ['.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ogv', '.flv', '.wmv'];
+    this.imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', '.ico', '.tiff', '.tif'];
     this.visitedUrls = new Set();
     this.foundVideos = [];
+    this.foundImages = [];
   }
 
   /**
@@ -15,6 +18,14 @@ class HTTPCrawler {
   isVideoFile(url) {
     const lowerUrl = url.toLowerCase();
     return this.videoExtensions.some(ext => lowerUrl.endsWith(ext));
+  }
+
+  /**
+   * Check if a filename is an image file
+   */
+  isImageFile(url) {
+    const lowerUrl = url.toLowerCase();
+    return this.imageExtensions.some(ext => lowerUrl.endsWith(ext));
   }
 
   /**
@@ -179,10 +190,11 @@ class HTTPCrawler {
 
           // Extract and clean filename
           const rawFilename = link.split('/').pop();
-          const cleanedFilename = this.cleanFilename(rawFilename);
+          const decodedFilename = this.cleanFilename(rawFilename);
+          const cleanTitle = extractTitle(decodedFilename);
 
           this.foundVideos.push({
-            name: cleanedFilename,
+            name: cleanTitle,
             rawName: rawFilename,
             path: new URL(link).pathname,
             url: link,

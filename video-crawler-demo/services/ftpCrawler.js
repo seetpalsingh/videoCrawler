@@ -1,4 +1,5 @@
 const { Client } = require('basic-ftp');
+const { extractTitle } = require('../utils/titleExtractor');
 
 class FTPCrawler {
   constructor() {
@@ -25,22 +26,12 @@ class FTPCrawler {
   }
 
   /**
-   * Clean and decode filename to make it human-readable
+   * Decode URL-encoded filename
    */
-  cleanFilename(filename) {
+  decodeFilename(filename) {
     try {
-      // Decode URL encoding
-      let cleaned = decodeURIComponent(filename);
-
-      // Remove common encoding artifacts
-      cleaned = cleaned.replace(/%20/g, ' ');
-
-      // Clean up multiple spaces
-      cleaned = cleaned.replace(/\s+/g, ' ').trim();
-
-      return cleaned;
+      return decodeURIComponent(filename.replace(/%20/g, ' ')).replace(/\s+/g, ' ').trim();
     } catch (error) {
-      // If decoding fails, return original
       return filename;
     }
   }
@@ -77,9 +68,10 @@ class FTPCrawler {
           }
         } else if (item.isFile && this.isVideoFile(item.name)) {
           // Add video file to results
-          const cleanedName = this.cleanFilename(item.name);
+          const decodedName = this.decodeFilename(item.name);
+          const cleanTitle = extractTitle(decodedName);
           allFiles.push({
-            name: cleanedName,
+            name: cleanTitle,
             rawName: item.name,
             path: fullPath,
             size: item.size,
