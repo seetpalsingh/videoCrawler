@@ -1,4 +1,3 @@
-// API Configuration
 const API_BASE_URL = 'http://localhost:3000';
 
 // DOM Elements
@@ -7,231 +6,113 @@ const ftpUrlInput = document.getElementById('ftpUrl');
 const maxPagesInput = document.getElementById('maxPages');
 const crawlBtn = document.getElementById('crawlBtn');
 const loadingIndicator = document.getElementById('loadingIndicator');
+const statusBar = document.getElementById('statusBar');
 const statusMessage = document.getElementById('statusMessage');
 const resultsContainer = document.getElementById('resultsContainer');
 const emptyState = document.getElementById('emptyState');
 const resultsBody = document.getElementById('resultsBody');
 const resultsSummary = document.getElementById('resultsSummary');
-const pagesScannedBadge = document.getElementById('pagesScanned');
-const videosFoundBadge = document.getElementById('videosFound');
+const pagesScannedEl = document.getElementById('pagesScanned');
+const videosFoundEl = document.getElementById('videosFound');
 
-/**
- * Handle form submission
- */
 crawlForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-
-    const ftpUrl = ftpUrlInput.value.trim();
+    const url = ftpUrlInput.value.trim();
     const maxPages = parseInt(maxPagesInput.value) || 5;
 
-    // Validate URL
-    if (!ftpUrl.startsWith('ftp://') && !ftpUrl.startsWith('http://') && !ftpUrl.startsWith('https://')) {
-        showStatus('error', 'URL must start with ftp://, http://, or https://');
+    if (!url.startsWith('ftp://') && !url.startsWith('http://') && !url.startsWith('https://')) {
+        showStatus('error', 'Invalid URL format');
         return;
     }
 
-    // Start crawling
-    await startCrawl(ftpUrl, maxPages);
+    await startCrawl(url, maxPages);
 });
 
-/**
- * Start crawl (FTP or HTTP)
- */
-async function startCrawl(ftpUrl, maxPages) {
+async function startCrawl(url, maxPages) {
     try {
-        // Show loading state
-        setLoadingState(true);
+        setLoading(true);
         hideStatus();
-        hideResults();
+        emptyState.classList.add('hidden');
+        resultsContainer.classList.add('hidden');
 
-        // Make API request
         const response = await fetch(`${API_BASE_URL}/api/crawl`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ ftpUrl, maxPages })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ftpUrl: url, maxPages })
         });
 
         const data = await response.json();
 
-        // Handle response
         if (data.success) {
-            handleSuccess(data);
+            showStatus('success', `Found ${data.videosFound} videos`);
+            pagesScannedEl.textContent = data.pagesScanned;
+            videosFoundEl.textContent = data.videosFound;
+            resultsSummary.classList.remove('hidden');
+
+            if (data.videosFound > 0) {
+                displayResults(data.videos);
+            } else {
+                emptyState.textContent = 'No videos found';
+                emptyState.classList.remove('hidden');
+            }
         } else {
-            handleError(data.error);
+            showStatus('error', data.error || 'Crawl failed');
         }
-
     } catch (error) {
-        console.error('Crawl error:', error);
-        handleError('Failed to connect to server. Make sure the server is running.');
+        showStatus('error', 'Server connection failed');
     } finally {
-        setLoadingState(false);
+        setLoading(false);
     }
 }
 
-/**
- * Handle successful crawl
- */
-function handleSuccess(data) {
-    const { pagesScanned, videosFound, videos } = data;
-
-    showStatus('success', `Crawl completed! Found ${videosFound} video(s) across ${pagesScanned} page(s).`);
-
-    // Update summary badges
-    pagesScannedBadge.textContent = `${pagesScanned} page${pagesScanned !== 1 ? 's' : ''}`;
-    videosFoundBadge.textContent = `${videosFound} video${videosFound !== 1 ? 's' : ''}`;
-    resultsSummary.classList.remove('hidden');
-
-    if (videosFound > 0) {
-        displayResults(videos);
-    } else {
-        showEmptyState();
-    }
-}
-
-/**
- * Handle crawl error
- */
-function handleError(errorMessage) {
-    showStatus('error', errorMessage || 'An error occurred during crawling');
-    showEmptyState();
-}
-
-/**
- * Extract file extension
- */
-function getFileExtension(filename) {
-    const parts = filename.split('.');
-    return parts.length > 1 ? parts.pop().toUpperCase() : 'N/A';
-}
-
-/**
- * Remove file extension from filename
- */
-function removeFileExtension(filename) {
-    const lastDotIndex = filename.lastIndexOf('.');
-    return lastDotIndex > 0 ? filename.substring(0, lastDotIndex) : filename;
-}
-
-/**
- * Display results in table
- */
 function displayResults(videos) {
-    // Clear previous results
     resultsBody.innerHTML = '';
-
-    // Hide empty state, show results
-    emptyState.classList.add('hidden');
     resultsContainer.classList.remove('hidden');
 
-    // Populate table
     videos.forEach((video, index) => {
-        const row = document.createElement('tr');
-
-        // Extract format from rawName (original filename with extension)
         const format = getFileExtension(video.rawName || video.name);
-        const nameWithoutExt = video.name;
-
+        const row = document.createElement('tr');
         row.innerHTML = `
             <td>${index + 1}</td>
-            <td>
-                <strong>${escapeHtml(nameWithoutExt)}</strong>
-            </td>
+            <td class="title-cell" title="${escapeHtml(video.name)}">${escapeHtml(video.name)}</td>
             <td>${video.year || '-'}</td>
             <td>${video.sizeFormatted}</td>
-            <td>
-                <span class="badge">${format}</span>
-            </td>
-            <td>
-                <a href="${escapeHtml(video.url)}"
-                   class="btn btn-secondary"
-                   target="_blank"
-                   title="Open video link">
-                    View
-                </a>
-            </td>
+            <td><span class="badge">${format}</span></td>
+            <td><a href="${escapeHtml(video.url)}" class="btn-link" target="_blank">Open</a></td>
         `;
-
         resultsBody.appendChild(row);
     });
 }
 
-/**
- * Show empty state
- */
-function showEmptyState() {
-    resultsContainer.classList.add('hidden');
-    emptyState.classList.remove('hidden');
+function setLoading(isLoading) {
+    loadingIndicator.classList.toggle('hidden', !isLoading);
+    crawlBtn.disabled = isLoading;
+    crawlBtn.textContent = isLoading ? '...' : 'Crawl';
+}
+
+function showStatus(type, message) {
+    statusMessage.textContent = message;
+    statusBar.className = `status-bar ${type}`;
+    statusBar.classList.remove('hidden');
+}
+
+function hideStatus() {
+    statusBar.classList.add('hidden');
     resultsSummary.classList.add('hidden');
 }
 
-/**
- * Hide results section
- */
-function hideResults() {
-    resultsContainer.classList.add('hidden');
-    emptyState.classList.add('hidden');
+function getFileExtension(filename) {
+    const parts = filename.split('.');
+    return parts.length > 1 ? parts.pop().toUpperCase() : '?';
 }
 
-/**
- * Set loading state
- */
-function setLoadingState(isLoading) {
-    if (isLoading) {
-        loadingIndicator.classList.remove('hidden');
-        crawlBtn.disabled = true;
-        crawlBtn.textContent = 'Crawling...';
-    } else {
-        loadingIndicator.classList.add('hidden');
-        crawlBtn.disabled = false;
-        crawlBtn.textContent = 'Start Crawl';
-    }
-}
-
-/**
- * Show status message
- */
-function showStatus(type, message) {
-    statusMessage.textContent = message;
-    statusMessage.className = `status-message ${type}`;
-    statusMessage.classList.remove('hidden');
-}
-
-/**
- * Hide status message
- */
-function hideStatus() {
-    statusMessage.classList.add('hidden');
-}
-
-/**
- * Escape HTML to prevent XSS
- */
 function escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
 }
 
-/**
- * Check server health on page load
- */
-async function checkServerHealth() {
-    try {
-        const response = await fetch(`${API_BASE_URL}/api/health`);
-        const data = await response.json();
-
-        if (data.success) {
-            console.log('Server is running:', data.status);
-        }
-    } catch (error) {
-        console.warn('Server might not be running. Please start the server with: npm start');
-        showStatus('error', 'Cannot connect to server. Please start the server with: npm start');
-    }
-}
-
-// Initialize on page load
-document.addEventListener('DOMContentLoaded', () => {
-    checkServerHealth();
+// Health check
+fetch(`${API_BASE_URL}/api/health`).catch(() => {
+    showStatus('error', 'Server not running - start with: npm start');
 });
