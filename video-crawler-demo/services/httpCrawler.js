@@ -2,14 +2,17 @@ const axios = require('axios');
 const cheerio = require('cheerio');
 const { URL } = require('url');
 const { extractTitle, extractYear } = require('../utils/titleExtractor');
+const Prober = require('./prober');
 
 class HTTPCrawler {
-  constructor() {
+  constructor(options = {}) {
     this.videoExtensions = ['.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ogv', '.flv', '.wmv'];
     this.imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', '.ico', '.tiff', '.tif'];
     this.visitedUrls = new Set();
     this.foundVideos = [];
     this.foundImages = [];
+    this.enableProbing = options.enableProbing || false;
+    this.prober = this.enableProbing ? new Prober() : null;
   }
 
   /**
@@ -212,25 +215,46 @@ class HTTPCrawler {
         if (this.isVideoFile(link)) {
           console.log(`Found video: ${link}`);
 
-          // Get file size
-          const size = await this.getFileSize(link);
-
           // Extract and clean filename
           const rawFilename = link.split('/').pop();
           const decodedFilename = this.cleanFilename(rawFilename);
           const cleanTitle = extractTitle(decodedFilename);
           const year = extractYear(decodedFilename);
 
-          this.foundVideos.push({
+          let videoData = {
             name: cleanTitle,
             rawName: rawFilename,
             path: new URL(link).pathname,
             url: link,
-            size: size,
-            sizeFormatted: this.formatSize(size),
             year: year,
             discoveredFrom: url,
-          });
+          };
+
+          // If probing is enabled, get detailed info
+          if (this.prober) {
+            const probeResult = await this.prober.probe(link);
+
+            // Skip files that don't meet size criteria (< 500MB)
+            if (probeResult.skipped) {
+              console.log(`Skipped (too small): ${probeResult.sizeFormatted} - ${link}`);
+              continue;
+            }
+
+            videoData.size = probeResult.contentLength || null;
+            videoData.sizeFormatted = probeResult.sizeFormatted || 'Unknown';
+            videoData.duration = probeResult.duration || null;
+            videoData.durationHuman = probeResult.durationHuman || null;
+            videoData.probeMethod = probeResult.probeMethod || null;
+            videoData.bytesDownloaded = probeResult.bytesDownloaded || 0;
+            videoData.meetsCriteria = probeResult.meetsCriteria;
+          } else {
+            // Basic size check without probing
+            const size = await this.getFileSize(link);
+            videoData.size = size;
+            videoData.sizeFormatted = this.formatSize(size);
+          }
+
+          this.foundVideos.push(videoData);
         }
         // If it's a page on the same domain and within base path, crawl it
         else if (this.shouldCrawl(link, baseDomain, basePath) && currentDepth < maxDepth && pagesScanned.count < maxDepth) {

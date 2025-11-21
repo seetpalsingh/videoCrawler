@@ -32,6 +32,11 @@ function initDatabase() {
         file_format TEXT,
         content_length INTEGER,
         size_formatted TEXT,
+        duration_seconds REAL,
+        duration_human TEXT,
+        probe_method TEXT,
+        bytes_downloaded INTEGER DEFAULT 0,
+        meets_criteria INTEGER,
         status TEXT DEFAULT 'pending',
         discovered_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
@@ -67,8 +72,9 @@ function saveVideo(video) {
   try {
     const stmt = db.prepare(`
       INSERT OR REPLACE INTO discovered_videos
-      (source_url, file_url, domain, title, raw_name, year, file_format, content_length, size_formatted)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (source_url, file_url, domain, title, raw_name, year, file_format, content_length, size_formatted,
+       duration_seconds, duration_human, probe_method, bytes_downloaded, meets_criteria)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const result = stmt.run(
@@ -80,7 +86,12 @@ function saveVideo(video) {
       video.year || null,
       video.format || '',
       video.size || null,
-      video.sizeFormatted || ''
+      video.sizeFormatted || '',
+      video.duration || null,
+      video.durationHuman || null,
+      video.probeMethod || null,
+      video.bytesDownloaded || 0,
+      video.meetsCriteria !== undefined ? (video.meetsCriteria ? 1 : 0) : null
     );
     return result.lastInsertRowid;
   } catch (error) {
@@ -124,7 +135,9 @@ function getVideos(options = {}) {
       SELECT id, source_url as discoveredFrom, file_url as url, domain,
         title as name, raw_name as rawName, year,
         file_format as format, content_length as size,
-        size_formatted as sizeFormatted, discovered_at as discoveredAt
+        size_formatted as sizeFormatted, duration_seconds as duration,
+        duration_human as durationHuman, probe_method as probeMethod,
+        meets_criteria as meetsCriteria, discovered_at as discoveredAt
       FROM discovered_videos ORDER BY discovered_at DESC LIMIT ? OFFSET ?
     `);
 

@@ -15,22 +15,25 @@ const resultsSummary = document.getElementById('resultsSummary');
 const pagesScannedEl = document.getElementById('pagesScanned');
 const videosFoundEl = document.getElementById('videosFound');
 
+const enableProbingInput = document.getElementById('enableProbing');
+
 crawlForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const url = ftpUrlInput.value.trim();
     const maxPages = parseInt(maxPagesInput.value) || 5;
+    const enableProbing = enableProbingInput?.checked || false;
 
     if (!url.startsWith('ftp://') && !url.startsWith('http://') && !url.startsWith('https://')) {
         showStatus('error', 'Invalid URL format');
         return;
     }
 
-    await startCrawl(url, maxPages);
+    await startCrawl(url, maxPages, enableProbing);
 });
 
-async function startCrawl(url, maxPages) {
+async function startCrawl(url, maxPages, enableProbing = false) {
     try {
-        setLoading(true);
+        setLoading(true, enableProbing);
         hideStatus();
         emptyState.classList.add('hidden');
         resultsContainer.classList.add('hidden');
@@ -38,7 +41,7 @@ async function startCrawl(url, maxPages) {
         const response = await fetch(`${API_BASE_URL}/api/crawl`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ftpUrl: url, maxPages })
+            body: JSON.stringify({ ftpUrl: url, maxPages, enableProbing })
         });
 
         const data = await response.json();
@@ -71,12 +74,20 @@ function displayResults(videos) {
 
     videos.forEach((video, index) => {
         const format = getFileExtension(video.rawName || video.name);
+        const duration = video.durationHuman || '-';
         const row = document.createElement('tr');
+
+        // Highlight if meets criteria
+        if (video.meetsCriteria === true) {
+            row.classList.add('meets-criteria');
+        }
+
         row.innerHTML = `
             <td>${index + 1}</td>
             <td class="title-cell" title="${escapeHtml(video.name)}">${escapeHtml(video.name)}</td>
             <td>${video.year || '-'}</td>
-            <td>${video.sizeFormatted}</td>
+            <td>${video.sizeFormatted || '-'}</td>
+            <td>${duration}</td>
             <td><span class="badge">${format}</span></td>
             <td><a href="${escapeHtml(video.url)}" class="btn-link" target="_blank">Open</a></td>
         `;
@@ -84,10 +95,10 @@ function displayResults(videos) {
     });
 }
 
-function setLoading(isLoading) {
+function setLoading(isLoading, isProbing = false) {
     loadingIndicator.classList.toggle('hidden', !isLoading);
     crawlBtn.disabled = isLoading;
-    crawlBtn.textContent = isLoading ? '...' : 'Crawl';
+    crawlBtn.textContent = isLoading ? (isProbing ? 'Probing...' : '...') : 'Crawl';
 }
 
 function showStatus(type, message) {

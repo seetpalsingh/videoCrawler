@@ -15,6 +15,7 @@ body {
 .container {
     max-width: 1000px;
     margin: 0 auto;
+    padding: 20px;
 }
 
 header {
@@ -76,6 +77,42 @@ header h1 {
 .btn-primary:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+}
+
+/* Probe Toggle */
+.probe-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    background: #16213e;
+    border: 1px solid #444;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    color: #ccc;
+    white-space: nowrap;
+}
+
+.probe-toggle:hover {
+    border-color: #667eea;
+}
+
+.probe-toggle input[type="checkbox"] {
+    accent-color: #667eea;
+}
+
+.probe-toggle input:checked + span {
+    color: #667eea;
+}
+
+/* Meets criteria highlight */
+tr.meets-criteria {
+    background: rgba(16, 185, 129, 0.1);
+}
+
+tr.meets-criteria td:first-child {
+    border-left: 3px solid #10b981;
 }
 
 /* Status Bar */

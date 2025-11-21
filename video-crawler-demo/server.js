@@ -23,7 +23,7 @@ let dbEnabled = false;
  */
 app.post('/api/crawl', async (req, res) => {
   try {
-    const { ftpUrl, maxPages = 5 } = req.body;
+    const { ftpUrl, maxPages = 5, enableProbing = false } = req.body;
 
     if (!ftpUrl) {
       return res.status(400).json({ success: false, error: 'URL is required' });
@@ -37,7 +37,7 @@ app.post('/api/crawl', async (req, res) => {
       crawler = new FTPCrawler();
       crawlType = 'ftp';
     } else if (url.startsWith('http://') || url.startsWith('https://')) {
-      crawler = new HTTPCrawler();
+      crawler = new HTTPCrawler({ enableProbing });
       crawlType = 'http';
     } else {
       return res.status(400).json({
