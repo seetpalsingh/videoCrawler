@@ -1,7 +1,7 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
 const { URL } = require('url');
-const { extractTitle } = require('../utils/titleExtractor');
+const { extractTitle, extractYear } = require('../utils/titleExtractor');
 
 class HTTPCrawler {
   constructor() {
@@ -192,6 +192,7 @@ class HTTPCrawler {
           const rawFilename = link.split('/').pop();
           const decodedFilename = this.cleanFilename(rawFilename);
           const cleanTitle = extractTitle(decodedFilename);
+          const year = extractYear(decodedFilename);
 
           this.foundVideos.push({
             name: cleanTitle,
@@ -200,6 +201,7 @@ class HTTPCrawler {
             url: link,
             size: size,
             sizeFormatted: this.formatSize(size),
+            year: year,
             discoveredFrom: url,
           });
         }

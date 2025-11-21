@@ -129,15 +129,16 @@ function displayResults(videos) {
     videos.forEach((video, index) => {
         const row = document.createElement('tr');
 
-        // Extract format and remove extension from name
-        const format = getFileExtension(video.name);
-        const nameWithoutExt = removeFileExtension(video.name);
+        // Extract format from rawName (original filename with extension)
+        const format = getFileExtension(video.rawName || video.name);
+        const nameWithoutExt = video.name;
 
         row.innerHTML = `
             <td>${index + 1}</td>
             <td>
                 <strong>${escapeHtml(nameWithoutExt)}</strong>
             </td>
+            <td>${video.year || '-'}</td>
             <td>${video.sizeFormatted}</td>
             <td>
                 <span class="badge">${format}</span>

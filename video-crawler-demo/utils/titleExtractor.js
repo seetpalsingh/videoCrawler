@@ -1,4 +1,14 @@
 /**
+ * Extract year from video filename
+ * Returns the year if found, or null
+ */
+function extractYear(filename) {
+  // Look for year pattern (1900-2099) in the filename
+  const yearMatch = filename.match(/[.\s_-](19\d{2}|20\d{2})[.\s_-]/);
+  return yearMatch ? yearMatch[1] : null;
+}
+
+/**
  * Extract clean title from video filename
  * Removes common patterns like resolution, year, quality indicators
  */
@@ -31,4 +41,4 @@ function extractTitle(filename) {
   return title;
 }
 
-module.exports = { extractTitle };
+module.exports = { extractTitle, extractYear };

@@ -1,5 +1,5 @@
 const { Client } = require('basic-ftp');
-const { extractTitle } = require('../utils/titleExtractor');
+const { extractTitle, extractYear } = require('../utils/titleExtractor');
 
 class FTPCrawler {
   constructor() {
@@ -70,12 +70,14 @@ class FTPCrawler {
           // Add video file to results
           const decodedName = this.decodeFilename(item.name);
           const cleanTitle = extractTitle(decodedName);
+          const year = extractYear(decodedName);
           allFiles.push({
             name: cleanTitle,
             rawName: item.name,
             path: fullPath,
             size: item.size,
             sizeFormatted: this.formatSize(item.size),
+            year: year,
             modifiedAt: item.modifiedAt
           });
         }
