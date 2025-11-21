@@ -5,7 +5,7 @@
 ### Project Goal
 Build a production-ready Node.js web crawler that discovers video files on the web meeting specific criteria:
 - **File size**: ≥ 500 MB
-- **Duration**: ~2-3 hours (7200-10800 seconds)
+- **Duration**: 2-4 hours (7200-14400 seconds)
 - **Output**: MySQL database with structured metadata
 - **Scope**: Crawl from provided URL list (not entire web)
 - **UI**: Web interface for management and monitoring
@@ -362,7 +362,7 @@ try {
   const metadata = await runFFprobe(tempFile);
   const duration = metadata.format.duration;
 
-  if (duration >= 7200 && duration <= 10800) {
+  if (duration >= 7200 && duration <= 14400) {  // 2-4 hours
     // Match! Save to database
     await this.saveVideo({
       fileUrl: url,
@@ -688,7 +688,7 @@ file: urls.txt (one URL per line)
 
 ```typescript
 // List discovered videos
-GET /api/v1/crawler/videos?page=1&limit=50&minSize=500000000&minDuration=7200
+GET /api/v1/crawler/videos?page=1&limit=50&minSize=500000000&minDuration=14400
 
 // Get video details
 GET /api/v1/crawler/videos/:id
@@ -992,7 +992,7 @@ import { ref, computed } from 'vue';
 import { useCrawlerStore } from '@/stores/crawler.store';
 
 const crawlerStore = useCrawlerStore();
-const filters = ref({ minSize: 500, minDuration: 7200 });
+const filters = ref({ minSize: 500, minDuration: 14400 });
 const page = ref(1);
 
 const videos = computed(() => crawlerStore.videos);
@@ -1124,7 +1124,7 @@ export default {
     timeout: 15000,                        // 15s timeout
     minFileSize: 500 * 1024 * 1024,       // 500MB minimum
     minDuration: 7200,                     // 2 hours
-    maxDuration: 10800,                    // 3 hours
+    maxDuration: 14400,                    // 4 hours
   },
 
   ftp: {

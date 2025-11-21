@@ -1,61 +1,88 @@
-const mysql = require('mysql2/promise');
-const dbConfig = require('../config/database');
+const Database = require('better-sqlite3');
+const path = require('path');
+const fs = require('fs');
 
-let pool = null;
+let db = null;
 
 /**
- * Initialize database connection pool
+ * Initialize SQLite database
  */
-async function initDatabase() {
+function initDatabase() {
   try {
-    pool = mysql.createPool(dbConfig);
+    const dbPath = path.join(__dirname, '..', 'data', 'videos.db');
 
-    // Test connection
-    const connection = await pool.getConnection();
-    console.log('Database connected successfully');
-    connection.release();
+    // Ensure data directory exists
+    const dataDir = path.dirname(dbPath);
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
 
+    db = new Database(dbPath);
+
+    // Create tables
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS discovered_videos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_url TEXT,
+        file_url TEXT UNIQUE,
+        domain TEXT,
+        title TEXT,
+        raw_name TEXT,
+        year TEXT,
+        file_format TEXT,
+        content_length INTEGER,
+        size_formatted TEXT,
+        status TEXT DEFAULT 'pending',
+        discovered_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS crawl_jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_url TEXT,
+        job_type TEXT,
+        status TEXT DEFAULT 'pending',
+        pages_processed INTEGER DEFAULT 0,
+        videos_found INTEGER DEFAULT 0,
+        started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        completed_at DATETIME
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_videos_domain ON discovered_videos(domain);
+    `);
+
+    console.log('SQLite database initialized');
     return true;
   } catch (error) {
-    console.error('Database connection failed:', error.message);
-    console.log('Running in memory-only mode');
+    console.error('Database initialization failed:', error.message);
     return false;
   }
 }
 
 /**
- * Get pool instance
- */
-function getPool() {
-  return pool;
-}
-
-/**
  * Save discovered video to database
  */
-async function saveVideo(video) {
-  if (!pool) return null;
+function saveVideo(video) {
+  if (!db) return null;
 
   try {
-    const [result] = await pool.execute(
-      `INSERT INTO discovered_videos
-       (source_url, file_url, domain, title, year, file_format, content_length, size_formatted, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-       ON DUPLICATE KEY UPDATE
-       content_length = VALUES(content_length),
-       size_formatted = VALUES(size_formatted)`,
-      [
-        video.discoveredFrom || '',
-        video.url,
-        new URL(video.url).hostname,
-        video.name || '',
-        video.year || null,
-        video.format || '',
-        video.size || null,
-        video.sizeFormatted || ''
-      ]
+    const stmt = db.prepare(`
+      INSERT OR REPLACE INTO discovered_videos
+      (source_url, file_url, domain, title, raw_name, year, file_format, content_length, size_formatted)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const result = stmt.run(
+      video.discoveredFrom || '',
+      video.url,
+      new URL(video.url).hostname,
+      video.name || '',
+      video.rawName || '',
+      video.year || null,
+      video.format || '',
+      video.size || null,
+      video.sizeFormatted || ''
     );
-    return result.insertId || result.affectedRows;
+    return result.lastInsertRowid;
   } catch (error) {
     console.error('Error saving video:', error.message);
     return null;
@@ -65,13 +92,20 @@ async function saveVideo(video) {
 /**
  * Save multiple videos
  */
-async function saveVideos(videos) {
-  if (!pool || !videos.length) return 0;
+function saveVideos(videos) {
+  if (!db || !videos.length) return 0;
 
   let saved = 0;
-  for (const video of videos) {
-    const result = await saveVideo(video);
-    if (result) saved++;
+  const insertMany = db.transaction((vids) => {
+    for (const video of vids) {
+      if (saveVideo(video)) saved++;
+    }
+  });
+
+  try {
+    insertMany(videos);
+  } catch (error) {
+    console.error('Error saving videos:', error.message);
   }
   return saved;
 }
@@ -79,18 +113,22 @@ async function saveVideos(videos) {
 /**
  * Get all discovered videos
  */
-async function getVideos(options = {}) {
-  if (!pool) return [];
+function getVideos(options = {}) {
+  if (!db) return [];
 
   try {
     const limit = options.limit || 100;
     const offset = options.offset || 0;
 
-    const [rows] = await pool.execute(
-      `SELECT * FROM discovered_videos ORDER BY discovered_at DESC LIMIT ? OFFSET ?`,
-      [limit, offset]
-    );
-    return rows;
+    const stmt = db.prepare(`
+      SELECT id, source_url as discoveredFrom, file_url as url, domain,
+        title as name, raw_name as rawName, year,
+        file_format as format, content_length as size,
+        size_formatted as sizeFormatted, discovered_at as discoveredAt
+      FROM discovered_videos ORDER BY discovered_at DESC LIMIT ? OFFSET ?
+    `);
+
+    return stmt.all(limit, offset);
   } catch (error) {
     console.error('Error fetching videos:', error.message);
     return [];
@@ -100,17 +138,12 @@ async function getVideos(options = {}) {
 /**
  * Save crawl job
  */
-async function createCrawlJob(sourceUrl, jobType = 'http_crawl') {
-  if (!pool) return null;
-
+function createCrawlJob(sourceUrl, jobType = 'http_crawl') {
+  if (!db) return null;
   try {
-    const [result] = await pool.execute(
-      `INSERT INTO crawl_jobs (source_url, job_type, status) VALUES (?, ?, 'running')`,
-      [sourceUrl, jobType]
-    );
-    return result.insertId;
+    const stmt = db.prepare('INSERT INTO crawl_jobs (source_url, job_type, status) VALUES (?, ?, ?)');
+    return stmt.run(sourceUrl, jobType, 'running').lastInsertRowid;
   } catch (error) {
-    console.error('Error creating job:', error.message);
     return null;
   }
 }
@@ -118,19 +151,13 @@ async function createCrawlJob(sourceUrl, jobType = 'http_crawl') {
 /**
  * Update crawl job
  */
-async function updateCrawlJob(jobId, data) {
-  if (!pool || !jobId) return false;
-
+function updateCrawlJob(jobId, data) {
+  if (!db || !jobId) return false;
   try {
-    await pool.execute(
-      `UPDATE crawl_jobs SET
-       status = ?, pages_processed = ?, videos_found = ?, completed_at = NOW()
-       WHERE id = ?`,
-      [data.status || 'completed', data.pagesProcessed || 0, data.videosFound || 0, jobId]
-    );
+    const stmt = db.prepare('UPDATE crawl_jobs SET status = ?, pages_processed = ?, videos_found = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?');
+    stmt.run(data.status || 'completed', data.pagesProcessed || 0, data.videosFound || 0, jobId);
     return true;
   } catch (error) {
-    console.error('Error updating job:', error.message);
     return false;
   }
 }
@@ -138,63 +165,31 @@ async function updateCrawlJob(jobId, data) {
 /**
  * Add crawl source
  */
-async function addSource(url, priority = 0, depthLimit = 5) {
-  if (!pool) return null;
-
-  try {
-    const domain = new URL(url).hostname;
-    const [result] = await pool.execute(
-      `INSERT INTO crawl_sources (url, domain, priority, depth_limit)
-       VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE priority = VALUES(priority)`,
-      [url, domain, priority, depthLimit]
-    );
-    return result.insertId || result.affectedRows;
-  } catch (error) {
-    console.error('Error adding source:', error.message);
-    return null;
-  }
+function addSource(url, priority = 0, depthLimit = 5) {
+  return null;
 }
 
 /**
  * Get crawl sources
  */
-async function getSources(enabledOnly = true) {
-  if (!pool) return [];
-
-  try {
-    const query = enabledOnly
-      ? 'SELECT * FROM crawl_sources WHERE enabled = TRUE ORDER BY priority DESC'
-      : 'SELECT * FROM crawl_sources ORDER BY priority DESC';
-    const [rows] = await pool.execute(query);
-    return rows;
-  } catch (error) {
-    console.error('Error fetching sources:', error.message);
-    return [];
-  }
+function getSources() {
+  return [];
 }
 
 /**
  * Get crawl history
  */
-async function getCrawlHistory(limit = 10) {
-  if (!pool) return [];
-
+function getCrawlHistory(limit = 10) {
+  if (!db) return [];
   try {
-    const [rows] = await pool.execute(
-      'SELECT * FROM crawl_jobs ORDER BY started_at DESC LIMIT ?',
-      [limit]
-    );
-    return rows;
+    return db.prepare('SELECT * FROM crawl_jobs ORDER BY started_at DESC LIMIT ?').all(limit);
   } catch (error) {
-    console.error('Error fetching history:', error.message);
     return [];
   }
 }
 
 module.exports = {
   initDatabase,
-  getPool,
   saveVideo,
   saveVideos,
   getVideos,

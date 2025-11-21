@@ -49,7 +49,7 @@ app.post('/api/crawl', async (req, res) => {
     console.log(`Starting ${crawlType.toUpperCase()} crawl for: ${url}`);
 
     // Create job in database
-    const jobId = await db.createCrawlJob(url, `${crawlType}_crawl`);
+    const jobId = db.createCrawlJob(url, `${crawlType}_crawl`);
 
     // Start crawling
     const result = await crawler.crawl(url, maxPages);
@@ -61,11 +61,12 @@ app.post('/api/crawl', async (req, res) => {
           ...v,
           format: v.rawName ? v.rawName.split('.').pop().toUpperCase() : ''
         }));
-        await db.saveVideos(videosWithFormat);
+        db.saveVideos(videosWithFormat);
+        console.log(`Saved ${videosWithFormat.length} videos to database`);
       }
 
       // Update job status
-      await db.updateCrawlJob(jobId, {
+      db.updateCrawlJob(jobId, {
         status: 'completed',
         pagesProcessed: result.pagesScanned,
         videosFound: result.videosFound
@@ -80,7 +81,7 @@ app.post('/api/crawl', async (req, res) => {
       });
       crawlHistory = crawlHistory.slice(0, 10);
     } else {
-      await db.updateCrawlJob(jobId, { status: 'failed' });
+      db.updateCrawlJob(jobId, { status: 'failed' });
     }
 
     res.json(result);
@@ -95,13 +96,13 @@ app.post('/api/crawl', async (req, res) => {
  * GET /api/videos
  * Get discovered videos from database
  */
-app.get('/api/videos', async (req, res) => {
+app.get('/api/videos', (req, res) => {
   try {
     const limit = parseInt(req.query.limit) || 100;
     const offset = parseInt(req.query.offset) || 0;
 
     if (dbEnabled) {
-      const videos = await db.getVideos({ limit, offset });
+      const videos = db.getVideos({ limit, offset });
       res.json({ success: true, videos, source: 'database' });
     } else {
       // Fallback to in-memory
@@ -117,10 +118,10 @@ app.get('/api/videos', async (req, res) => {
  * GET /api/history
  * Get crawl history
  */
-app.get('/api/history', async (req, res) => {
+app.get('/api/history', (req, res) => {
   try {
     if (dbEnabled) {
-      const history = await db.getCrawlHistory(10);
+      const history = db.getCrawlHistory(10);
       res.json({ success: true, history, source: 'database' });
     } else {
       res.json({ success: true, history: crawlHistory, source: 'memory' });
@@ -134,7 +135,7 @@ app.get('/api/history', async (req, res) => {
  * POST /api/sources
  * Add crawl source
  */
-app.post('/api/sources', async (req, res) => {
+app.post('/api/sources', (req, res) => {
   try {
     const { url, priority = 0, depthLimit = 5 } = req.body;
 
@@ -143,7 +144,7 @@ app.post('/api/sources', async (req, res) => {
     }
 
     if (dbEnabled) {
-      const result = await db.addSource(url, priority, depthLimit);
+      const result = db.addSource(url, priority, depthLimit);
       res.json({ success: true, id: result });
     } else {
       res.json({ success: true, message: 'Database not available, source not saved' });
@@ -157,10 +158,10 @@ app.post('/api/sources', async (req, res) => {
  * GET /api/sources
  * Get crawl sources
  */
-app.get('/api/sources', async (req, res) => {
+app.get('/api/sources', (req, res) => {
   try {
     if (dbEnabled) {
-      const sources = await db.getSources();
+      const sources = db.getSources();
       res.json({ success: true, sources });
     } else {
       res.json({ success: true, sources: [], message: 'Database not available' });
@@ -184,9 +185,9 @@ app.get('/api/health', (req, res) => {
 });
 
 // Initialize and start server
-async function start() {
-  // Try to connect to database
-  dbEnabled = await db.initDatabase();
+function start() {
+  // Initialize SQLite database
+  dbEnabled = db.initDatabase();
 
   app.listen(PORT, () => {
     console.log(`
@@ -195,7 +196,7 @@ async function start() {
 ╚═══════════════════════════════════════╝
 
 Server: http://localhost:${PORT}
-Database: ${dbEnabled ? 'MySQL connected' : 'Not connected (memory mode)'}
+Database: ${dbEnabled ? 'SQLite connected' : 'Not connected (memory mode)'}
 
 Ready to crawl!
     `);
