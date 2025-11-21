@@ -3,6 +3,7 @@ const cors = require('cors');
 const path = require('path');
 const FTPCrawler = require('./services/ftpCrawler');
 const HTTPCrawler = require('./services/httpCrawler');
+const db = require('./services/database');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -12,8 +13,9 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static('public'));
 
-// Store crawl results in memory (for demo purposes)
+// In-memory fallback when DB not available
 let crawlHistory = [];
+let dbEnabled = false;
 
 /**
  * POST /api/crawl
@@ -23,25 +25,18 @@ app.post('/api/crawl', async (req, res) => {
   try {
     const { ftpUrl, maxPages = 5 } = req.body;
 
-    // Validate input
     if (!ftpUrl) {
-      return res.status(400).json({
-        success: false,
-        error: 'URL is required'
-      });
+      return res.status(400).json({ success: false, error: 'URL is required' });
     }
 
-    // Detect protocol and use appropriate crawler
     const url = ftpUrl.trim();
     let crawler;
     let crawlType;
 
     if (url.startsWith('ftp://')) {
-      console.log(`Starting FTP crawl for: ${url}`);
       crawler = new FTPCrawler();
       crawlType = 'ftp';
     } else if (url.startsWith('http://') || url.startsWith('https://')) {
-      console.log(`Starting HTTP crawl for: ${url}`);
       crawler = new HTTPCrawler();
       crawlType = 'http';
     } else {
@@ -51,29 +46,70 @@ app.post('/api/crawl', async (req, res) => {
       });
     }
 
+    console.log(`Starting ${crawlType.toUpperCase()} crawl for: ${url}`);
+
+    // Create job in database
+    const jobId = await db.createCrawlJob(url, `${crawlType}_crawl`);
+
     // Start crawling
     const result = await crawler.crawl(url, maxPages);
 
-    // Store in history (limit to last 10 crawls)
     if (result.success) {
+      // Save videos to database
+      if (dbEnabled && result.videos.length > 0) {
+        const videosWithFormat = result.videos.map(v => ({
+          ...v,
+          format: v.rawName ? v.rawName.split('.').pop().toUpperCase() : ''
+        }));
+        await db.saveVideos(videosWithFormat);
+      }
+
+      // Update job status
+      await db.updateCrawlJob(jobId, {
+        status: 'completed',
+        pagesProcessed: result.pagesScanned,
+        videosFound: result.videosFound
+      });
+
+      // In-memory fallback
       crawlHistory.unshift({
         timestamp: new Date(),
-        url: url,
+        url,
         crawlType,
         ...result
       });
       crawlHistory = crawlHistory.slice(0, 10);
+    } else {
+      await db.updateCrawlJob(jobId, { status: 'failed' });
     }
 
-    // Return results
     res.json(result);
 
   } catch (error) {
     console.error('Server error:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error'
-    });
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+/**
+ * GET /api/videos
+ * Get discovered videos from database
+ */
+app.get('/api/videos', async (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit) || 100;
+    const offset = parseInt(req.query.offset) || 0;
+
+    if (dbEnabled) {
+      const videos = await db.getVideos({ limit, offset });
+      res.json({ success: true, videos, source: 'database' });
+    } else {
+      // Fallback to in-memory
+      const allVideos = crawlHistory.flatMap(h => h.videos || []);
+      res.json({ success: true, videos: allVideos.slice(offset, offset + limit), source: 'memory' });
+    }
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 
@@ -81,11 +117,57 @@ app.post('/api/crawl', async (req, res) => {
  * GET /api/history
  * Get crawl history
  */
-app.get('/api/history', (req, res) => {
-  res.json({
-    success: true,
-    history: crawlHistory
-  });
+app.get('/api/history', async (req, res) => {
+  try {
+    if (dbEnabled) {
+      const history = await db.getCrawlHistory(10);
+      res.json({ success: true, history, source: 'database' });
+    } else {
+      res.json({ success: true, history: crawlHistory, source: 'memory' });
+    }
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/sources
+ * Add crawl source
+ */
+app.post('/api/sources', async (req, res) => {
+  try {
+    const { url, priority = 0, depthLimit = 5 } = req.body;
+
+    if (!url) {
+      return res.status(400).json({ success: false, error: 'URL is required' });
+    }
+
+    if (dbEnabled) {
+      const result = await db.addSource(url, priority, depthLimit);
+      res.json({ success: true, id: result });
+    } else {
+      res.json({ success: true, message: 'Database not available, source not saved' });
+    }
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/sources
+ * Get crawl sources
+ */
+app.get('/api/sources', async (req, res) => {
+  try {
+    if (dbEnabled) {
+      const sources = await db.getSources();
+      res.json({ success: true, sources });
+    } else {
+      res.json({ success: true, sources: [], message: 'Database not available' });
+    }
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
 });
 
 /**
@@ -96,23 +178,30 @@ app.get('/api/health', (req, res) => {
   res.json({
     success: true,
     status: 'Server is running',
+    database: dbEnabled ? 'connected' : 'not connected (using memory)',
     timestamp: new Date()
   });
 });
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`
+// Initialize and start server
+async function start() {
+  // Try to connect to database
+  dbEnabled = await db.initDatabase();
+
+  app.listen(PORT, () => {
+    console.log(`
 ╔═══════════════════════════════════════╗
-║   Video Crawler Demo Server          ║
+║       Video Crawler Server            ║
 ╚═══════════════════════════════════════╝
 
-Server running on: http://localhost:${PORT}
-API endpoint: http://localhost:${PORT}/api/crawl
+Server: http://localhost:${PORT}
+Database: ${dbEnabled ? 'MySQL connected' : 'Not connected (memory mode)'}
 
-Supports: FTP and HTTP/HTTPS crawling
 Ready to crawl!
-  `);
-});
+    `);
+  });
+}
+
+start();
 
 module.exports = app;
