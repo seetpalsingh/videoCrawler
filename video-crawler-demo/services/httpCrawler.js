@@ -89,12 +89,32 @@ class HTTPCrawler {
   }
 
   /**
-   * Check if URL should be crawled (same domain)
+   * Check if URL should be crawled (same domain and within base path)
    */
-  shouldCrawl(url, baseDomain) {
+  shouldCrawl(url, baseDomain, basePath) {
     try {
       const urlObj = new URL(url);
-      return urlObj.hostname === baseDomain;
+      // Must be same domain
+      if (urlObj.hostname !== baseDomain) {
+        return false;
+      }
+
+      // Normalize both paths - remove trailing slashes for comparison
+      const normalizedBasePath = basePath.replace(/\/+$/, '') || '/';
+      const normalizedUrlPath = urlObj.pathname.replace(/\/+$/, '') || '/';
+
+      // URL must be exactly the base path OR start with basePath + '/'
+      // This prevents /videos from matching /videos-other or parent paths
+      if (normalizedUrlPath === normalizedBasePath) {
+        return true;
+      }
+
+      // Must start with basePath followed by a slash (subpath)
+      if (normalizedUrlPath.startsWith(normalizedBasePath + '/')) {
+        return true;
+      }
+
+      return false;
     } catch {
       return false;
     }
@@ -103,26 +123,33 @@ class HTTPCrawler {
   /**
    * Fetch page content
    */
-  async fetchPage(url) {
-    try {
-      const response = await axios.get(url, {
-        timeout: 10000,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; VideoCrawler/1.0)',
-        },
-        maxRedirects: 5,
-      });
+  async fetchPage(url, retries = 2) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const response = await axios.get(url, {
+          timeout: 30000, // 30 seconds timeout
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          },
+          maxRedirects: 5,
+        });
 
-      return {
-        success: true,
-        data: response.data,
-        contentType: response.headers['content-type'] || '',
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.message,
-      };
+        return {
+          success: true,
+          data: response.data,
+          contentType: response.headers['content-type'] || '',
+        };
+      } catch (error) {
+        if (attempt < retries) {
+          console.log(`Retry ${attempt + 1}/${retries} for ${url}`);
+          await new Promise(resolve => setTimeout(resolve, 1000)); // Wait 1s before retry
+          continue;
+        }
+        return {
+          success: false,
+          error: error.message,
+        };
+      }
     }
   }
 
@@ -148,7 +175,7 @@ class HTTPCrawler {
   /**
    * Recursively crawl pages
    */
-  async crawlPage(url, baseDomain, currentDepth, maxDepth, pagesScanned) {
+  async crawlPage(url, baseDomain, basePath, currentDepth, maxDepth, pagesScanned) {
     // Check limits
     if (currentDepth > maxDepth || pagesScanned.count >= maxDepth) {
       return;
@@ -205,9 +232,9 @@ class HTTPCrawler {
             discoveredFrom: url,
           });
         }
-        // If it's a page on the same domain, crawl it
-        else if (this.shouldCrawl(link, baseDomain) && currentDepth < maxDepth && pagesScanned.count < maxDepth) {
-          await this.crawlPage(link, baseDomain, currentDepth + 1, maxDepth, pagesScanned);
+        // If it's a page on the same domain and within base path, crawl it
+        else if (this.shouldCrawl(link, baseDomain, basePath) && currentDepth < maxDepth && pagesScanned.count < maxDepth) {
+          await this.crawlPage(link, baseDomain, basePath, currentDepth + 1, maxDepth, pagesScanned);
         }
       }
     }
@@ -224,14 +251,16 @@ class HTTPCrawler {
 
       const urlObj = new URL(httpUrl);
       const baseDomain = urlObj.hostname;
+      const basePath = urlObj.pathname;
 
       console.log(`Starting HTTP crawl: ${httpUrl}`);
       console.log(`Base domain: ${baseDomain}`);
+      console.log(`Base path: ${basePath} (will not crawl parent folders)`);
 
       const pagesScanned = { count: 0 };
 
       // Start crawling
-      await this.crawlPage(httpUrl, baseDomain, 0, maxPages, pagesScanned);
+      await this.crawlPage(httpUrl, baseDomain, basePath, 0, maxPages, pagesScanned);
 
       return {
         success: true,
