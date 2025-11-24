@@ -112,6 +112,11 @@ class HTTPCrawler {
         return true;
       }
 
+      // Special case: if basePath is root '/', allow all paths on same domain
+      if (normalizedBasePath === '/') {
+        return true;
+      }
+
       // Must start with basePath followed by a slash (subpath)
       if (normalizedUrlPath.startsWith(normalizedBasePath + '/')) {
         return true;
