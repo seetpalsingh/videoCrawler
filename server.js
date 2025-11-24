@@ -22,10 +22,11 @@ let dbEnabled = false;
 /**
  * POST /api/crawl
  * Crawl a URL (FTP or HTTP) for video files
+ * Set maxPages to 0 for unlimited crawling
  */
 app.post('/api/crawl', async (req, res) => {
   try {
-    const { ftpUrl, maxPages = 5, enableProbing = false } = req.body;
+    const { ftpUrl, maxPages = parseInt(process.env.MAX_PAGES) || 10, enableProbing = false } = req.body;
 
     if (!ftpUrl) {
       return res.status(400).json({ success: false, error: 'URL is required' });

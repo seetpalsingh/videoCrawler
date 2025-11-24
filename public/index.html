@@ -41,15 +41,7 @@
             placeholder="Enter URL (http:// or ftp://)"
             required
           />
-          <input
-            type="number"
-            id="maxPages"
-            name="maxPages"
-            value="5"
-            min="1"
-            max="50"
-            title="Max pages"
-          />
+          <input type="number" id="maxPages" name="maxPages" value="5" min="0" title="Max pages" />
           <label class="probe-toggle" title="Enable size/duration filtering (500MB+, 2-4hrs)">
             <input type="checkbox" id="enableProbing" checked />
             <span>Probe</span>

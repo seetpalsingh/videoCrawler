@@ -208,8 +208,8 @@ class HTTPCrawler {
    * Recursively crawl pages
    */
   async crawlPage(url, baseDomain, basePath, currentDepth, maxDepth, pagesScanned) {
-    // Check limits
-    if (currentDepth > maxDepth || pagesScanned.count >= maxDepth) {
+    // Check limits (if maxDepth is 0 or negative, crawl unlimited)
+    if (maxDepth > 0 && (currentDepth > maxDepth || pagesScanned.count >= maxDepth)) {
       return;
     }
 
@@ -222,7 +222,8 @@ class HTTPCrawler {
     this.visitedUrls.add(url);
     pagesScanned.count++;
 
-    console.log(`Crawling [${pagesScanned.count}/${maxDepth}]: ${url}`);
+    const depthDisplay = maxDepth <= 0 ? 'unlimited' : maxDepth;
+    console.log(`Crawling [${pagesScanned.count}/${depthDisplay}]: ${url}`);
 
     // Fetch page
     const result = await this.fetchPage(url);
@@ -286,10 +287,10 @@ class HTTPCrawler {
           this.foundVideos.push(videoData);
         }
         // If it's a page on the same domain and within base path, crawl it
+        // If maxDepth is 0 or negative (unlimited), always recurse. Otherwise check limits.
         else if (
           this.shouldCrawl(link, baseDomain, basePath) &&
-          currentDepth < maxDepth &&
-          pagesScanned.count < maxDepth
+          (maxDepth <= 0 || (currentDepth < maxDepth && pagesScanned.count < maxDepth))
         ) {
           await this.crawlPage(
             link,
@@ -307,7 +308,7 @@ class HTTPCrawler {
   /**
    * Main crawl function
    */
-  async crawl(httpUrl, maxPages = 5) {
+  async crawl(httpUrl, maxPages = 10) {
     try {
       // Reset state
       this.visitedUrls.clear();

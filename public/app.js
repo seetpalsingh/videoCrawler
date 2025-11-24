@@ -20,7 +20,7 @@ const enableProbingInput = document.getElementById('enableProbing');
 crawlForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const url = ftpUrlInput.value.trim();
-  const maxPages = parseInt(maxPagesInput.value) || 5;
+  const maxPages = parseInt(maxPagesInput.value);
   const enableProbing = enableProbingInput?.checked || false;
 
   if (!url.startsWith('ftp://') && !url.startsWith('http://') && !url.startsWith('https://')) {

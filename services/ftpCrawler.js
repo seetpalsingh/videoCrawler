@@ -52,7 +52,8 @@ class FTPCrawler {
    * Recursively list files in FTP directory
    */
   async recursiveList(client, path, currentDepth, maxDepth, pagesScanned) {
-    if (currentDepth > maxDepth || pagesScanned.count >= maxDepth) {
+    // If maxDepth is 0 or negative, crawl unlimited. Otherwise check limits.
+    if (maxDepth > 0 && (currentDepth > maxDepth || pagesScanned.count >= maxDepth)) {
       return [];
     }
 
@@ -68,7 +69,8 @@ class FTPCrawler {
 
         if (item.isDirectory) {
           // Recursively scan subdirectories
-          if (currentDepth < maxDepth && pagesScanned.count < maxDepth) {
+          // If maxDepth is 0 or negative (unlimited), always recurse. Otherwise check limits.
+          if (maxDepth <= 0 || (currentDepth < maxDepth && pagesScanned.count < maxDepth)) {
             const subFiles = await this.recursiveList(
               client,
               fullPath,
@@ -122,7 +124,7 @@ class FTPCrawler {
   /**
    * Main crawl function
    */
-  async crawl(ftpUrl, maxPages = 5) {
+  async crawl(ftpUrl, maxPages = 10) {
     const client = new Client();
     client.ftp.timeout = 30000; // 30 second timeout
 
