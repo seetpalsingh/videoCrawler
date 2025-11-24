@@ -1,3 +1,5 @@
+require('dotenv').config();
+
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -42,14 +44,14 @@ app.post('/api/crawl', async (req, res) => {
     } else {
       return res.status(400).json({
         success: false,
-        error: 'URL must start with ftp://, http://, or https://'
+        error: 'URL must start with ftp://, http://, or https://',
       });
     }
 
     console.log(`Starting ${crawlType.toUpperCase()} crawl for: ${url}`);
 
     // Create job in database
-    const jobId = db.createCrawlJob(url, `${crawlType}_crawl`);
+    const jobId = await db.createCrawlJob(url, `${crawlType}_crawl`);
 
     // Start crawling
     const result = await crawler.crawl(url, maxPages);
@@ -57,19 +59,19 @@ app.post('/api/crawl', async (req, res) => {
     if (result.success) {
       // Save videos to database
       if (dbEnabled && result.videos.length > 0) {
-        const videosWithFormat = result.videos.map(v => ({
+        const videosWithFormat = result.videos.map((v) => ({
           ...v,
-          format: v.rawName ? v.rawName.split('.').pop().toUpperCase() : ''
+          format: v.rawName ? v.rawName.split('.').pop().toUpperCase() : '',
         }));
-        db.saveVideos(videosWithFormat);
+        await db.saveVideos(videosWithFormat);
         console.log(`Saved ${videosWithFormat.length} videos to database`);
       }
 
       // Update job status
-      db.updateCrawlJob(jobId, {
+      await db.updateCrawlJob(jobId, {
         status: 'completed',
         pagesProcessed: result.pagesScanned,
-        videosFound: result.videosFound
+        videosFound: result.videosFound,
       });
 
       // In-memory fallback
@@ -77,15 +79,14 @@ app.post('/api/crawl', async (req, res) => {
         timestamp: new Date(),
         url,
         crawlType,
-        ...result
+        ...result,
       });
       crawlHistory = crawlHistory.slice(0, 10);
     } else {
-      db.updateCrawlJob(jobId, { status: 'failed' });
+      await db.updateCrawlJob(jobId, { status: 'failed' });
     }
 
     res.json(result);
-
   } catch (error) {
     console.error('Server error:', error);
     res.status(500).json({ success: false, error: 'Internal server error' });
@@ -96,18 +97,22 @@ app.post('/api/crawl', async (req, res) => {
  * GET /api/videos
  * Get discovered videos from database
  */
-app.get('/api/videos', (req, res) => {
+app.get('/api/videos', async (req, res) => {
   try {
     const limit = parseInt(req.query.limit) || 100;
     const offset = parseInt(req.query.offset) || 0;
 
     if (dbEnabled) {
-      const videos = db.getVideos({ limit, offset });
+      const videos = await db.getVideos({ limit, offset });
       res.json({ success: true, videos, source: 'database' });
     } else {
       // Fallback to in-memory
-      const allVideos = crawlHistory.flatMap(h => h.videos || []);
-      res.json({ success: true, videos: allVideos.slice(offset, offset + limit), source: 'memory' });
+      const allVideos = crawlHistory.flatMap((h) => h.videos || []);
+      res.json({
+        success: true,
+        videos: allVideos.slice(offset, offset + limit),
+        source: 'memory',
+      });
     }
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -118,10 +123,10 @@ app.get('/api/videos', (req, res) => {
  * GET /api/history
  * Get crawl history
  */
-app.get('/api/history', (req, res) => {
+app.get('/api/history', async (req, res) => {
   try {
     if (dbEnabled) {
-      const history = db.getCrawlHistory(10);
+      const history = await db.getCrawlHistory(10);
       res.json({ success: true, history, source: 'database' });
     } else {
       res.json({ success: true, history: crawlHistory, source: 'memory' });
@@ -180,14 +185,18 @@ app.get('/api/health', (req, res) => {
     success: true,
     status: 'Server is running',
     database: dbEnabled ? 'connected' : 'not connected (using memory)',
-    timestamp: new Date()
+    timestamp: new Date(),
   });
 });
 
 // Initialize and start server
 function start() {
-  // Initialize SQLite database
+  // Initialize database (MySQL or SQLite)
   dbEnabled = db.initDatabase();
+
+  const dbType = process.env.DB_TYPE || 'sqlite';
+  const dbName =
+    dbType === 'mysql' ? `MySQL (${process.env.DB_NAME}@${process.env.DB_HOST})` : 'SQLite (local)';
 
   app.listen(PORT, () => {
     console.log(`
@@ -196,7 +205,8 @@ function start() {
 ╚═══════════════════════════════════════╝
 
 Server: http://localhost:${PORT}
-Database: ${dbEnabled ? 'SQLite connected' : 'Not connected (memory mode)'}
+Database: ${dbEnabled ? dbName : 'Not connected (memory mode)'}
+Environment: ${process.env.NODE_ENV || 'development'}
 
 Ready to crawl!
     `);

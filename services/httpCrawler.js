@@ -6,8 +6,31 @@ const Prober = require('./prober');
 
 class HTTPCrawler {
   constructor(options = {}) {
-    this.videoExtensions = ['.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ogv', '.flv', '.wmv'];
-    this.imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', '.ico', '.tiff', '.tif'];
+    this.videoExtensions = [
+      '.mp4',
+      '.mkv',
+      '.avi',
+      '.mov',
+      '.webm',
+      '.m4v',
+      '.mpg',
+      '.mpeg',
+      '.ogv',
+      '.flv',
+      '.wmv',
+    ];
+    this.imageExtensions = [
+      '.jpg',
+      '.jpeg',
+      '.png',
+      '.gif',
+      '.bmp',
+      '.webp',
+      '.svg',
+      '.ico',
+      '.tiff',
+      '.tif',
+    ];
     this.visitedUrls = new Set();
     this.foundVideos = [];
     this.foundImages = [];
@@ -20,7 +43,7 @@ class HTTPCrawler {
    */
   isVideoFile(url) {
     const lowerUrl = url.toLowerCase();
-    return this.videoExtensions.some(ext => lowerUrl.endsWith(ext));
+    return this.videoExtensions.some((ext) => lowerUrl.endsWith(ext));
   }
 
   /**
@@ -28,7 +51,7 @@ class HTTPCrawler {
    */
   isImageFile(url) {
     const lowerUrl = url.toLowerCase();
-    return this.imageExtensions.some(ext => lowerUrl.endsWith(ext));
+    return this.imageExtensions.some((ext) => lowerUrl.endsWith(ext));
   }
 
   /**
@@ -137,7 +160,8 @@ class HTTPCrawler {
         const response = await axios.get(url, {
           timeout: 30000, // 30 seconds timeout
           headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
           },
           maxRedirects: 5,
         });
@@ -150,7 +174,7 @@ class HTTPCrawler {
       } catch (error) {
         if (attempt < retries) {
           console.log(`Retry ${attempt + 1}/${retries} for ${url}`);
-          await new Promise(resolve => setTimeout(resolve, 1000)); // Wait 1s before retry
+          await new Promise((resolve) => setTimeout(resolve, 1000)); // Wait 1s before retry
           continue;
         }
         return {
@@ -262,8 +286,19 @@ class HTTPCrawler {
           this.foundVideos.push(videoData);
         }
         // If it's a page on the same domain and within base path, crawl it
-        else if (this.shouldCrawl(link, baseDomain, basePath) && currentDepth < maxDepth && pagesScanned.count < maxDepth) {
-          await this.crawlPage(link, baseDomain, basePath, currentDepth + 1, maxDepth, pagesScanned);
+        else if (
+          this.shouldCrawl(link, baseDomain, basePath) &&
+          currentDepth < maxDepth &&
+          pagesScanned.count < maxDepth
+        ) {
+          await this.crawlPage(
+            link,
+            baseDomain,
+            basePath,
+            currentDepth + 1,
+            maxDepth,
+            pagesScanned
+          );
         }
       }
     }
@@ -297,7 +332,6 @@ class HTTPCrawler {
         videosFound: this.foundVideos.length,
         videos: this.foundVideos,
       };
-
     } catch (error) {
       console.error('HTTP Crawl Error:', error);
       return {

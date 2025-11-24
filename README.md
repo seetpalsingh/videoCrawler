@@ -50,14 +50,14 @@ npm run dev
 
 ### Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | 3000 | Server port |
-| `DB_HOST` | localhost | MySQL host |
-| `DB_PORT` | 3306 | MySQL port |
-| `DB_USER` | root | MySQL user |
-| `DB_PASSWORD` | (empty) | MySQL password |
-| `DB_NAME` | video_crawler | Database name |
+| Variable      | Default       | Description    |
+| ------------- | ------------- | -------------- |
+| `PORT`        | 3000          | Server port    |
+| `DB_HOST`     | localhost     | MySQL host     |
+| `DB_PORT`     | 3306          | MySQL port     |
+| `DB_USER`     | root          | MySQL user     |
+| `DB_PASSWORD` | (empty)       | MySQL password |
+| `DB_NAME`     | video_crawler | Database name  |
 
 ### Docker Credentials
 
@@ -68,14 +68,14 @@ npm run dev
 
 ## API Endpoints
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/crawl` | Start a crawl job |
-| GET | `/api/videos` | List discovered videos |
-| GET | `/api/history` | Get crawl history |
-| POST | `/api/sources` | Add crawl source |
-| GET | `/api/sources` | List crawl sources |
-| GET | `/api/health` | Health check |
+| Method | Endpoint       | Description            |
+| ------ | -------------- | ---------------------- |
+| POST   | `/api/crawl`   | Start a crawl job      |
+| GET    | `/api/videos`  | List discovered videos |
+| GET    | `/api/history` | Get crawl history      |
+| POST   | `/api/sources` | Add crawl source       |
+| GET    | `/api/sources` | List crawl sources     |
+| GET    | `/api/health`  | Health check           |
 
 ### Example: Start Crawl
 
@@ -119,12 +119,12 @@ video-crawler-demo/
 
 ## Database Schema
 
-| Table | Description |
-|-------|-------------|
-| `crawl_sources` | URLs to crawl |
-| `discovered_videos` | Found video files |
-| `crawl_jobs` | Crawl history |
-| `ftp_servers` | Discovered FTP servers |
+| Table               | Description            |
+| ------------------- | ---------------------- |
+| `crawl_sources`     | URLs to crawl          |
+| `discovered_videos` | Found video files      |
+| `crawl_jobs`        | Crawl history          |
+| `ftp_servers`       | Discovered FTP servers |
 
 ## Supported Video Formats
 
@@ -133,15 +133,18 @@ video-crawler-demo/
 ## Troubleshooting
 
 **Database not connecting**:
+
 - Check if MySQL is running
 - Verify credentials in environment variables
 - App will fallback to memory mode if DB unavailable
 
 **Cannot connect to FTP server**:
+
 - Check if the FTP URL is correct
 - Verify the server allows anonymous access
 
 **No videos found**:
+
 - Try increasing `maxPages` limit
 - Check if the server has video files
 

@@ -3,7 +3,19 @@ const { extractTitle, extractYear } = require('../utils/titleExtractor');
 
 class FTPCrawler {
   constructor() {
-    this.videoExtensions = ['.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ogv', '.flv', '.wmv'];
+    this.videoExtensions = [
+      '.mp4',
+      '.mkv',
+      '.avi',
+      '.mov',
+      '.webm',
+      '.m4v',
+      '.mpg',
+      '.mpeg',
+      '.ogv',
+      '.flv',
+      '.wmv',
+    ];
   }
 
   /**
@@ -11,7 +23,7 @@ class FTPCrawler {
    */
   isVideoFile(filename) {
     const lowerName = filename.toLowerCase();
-    return this.videoExtensions.some(ext => lowerName.endsWith(ext));
+    return this.videoExtensions.some((ext) => lowerName.endsWith(ext));
   }
 
   /**
@@ -78,7 +90,7 @@ class FTPCrawler {
             size: item.size,
             sizeFormatted: this.formatSize(item.size),
             year: year,
-            modifiedAt: item.modifiedAt
+            modifiedAt: item.modifiedAt,
           });
         }
       }
@@ -100,7 +112,7 @@ class FTPCrawler {
         host: url.hostname,
         port: url.port ? parseInt(url.port) : 21,
         user: url.username || 'anonymous',
-        password: url.password || 'anonymous@'
+        password: url.password || 'anonymous@',
       };
     } catch (error) {
       throw new Error('Invalid FTP URL format');
@@ -129,7 +141,7 @@ class FTPCrawler {
         port,
         user,
         password,
-        secure: false
+        secure: false,
       });
 
       console.log('Connected successfully!');
@@ -138,7 +150,7 @@ class FTPCrawler {
       const foundVideos = await this.recursiveList(client, '/', 0, maxPages, pagesScanned);
 
       // Add full URL to each video
-      foundVideos.forEach(video => {
+      foundVideos.forEach((video) => {
         video.url = `ftp://${host}:${port}${video.path}`;
       });
 
@@ -146,14 +158,13 @@ class FTPCrawler {
         success: true,
         pagesScanned: pagesScanned.count,
         videosFound: foundVideos.length,
-        videos: foundVideos
+        videos: foundVideos,
       };
-
     } catch (error) {
       console.error('FTP Crawl Error:', error);
       return {
         success: false,
-        error: error.message || 'Failed to connect to FTP server'
+        error: error.message || 'Failed to connect to FTP server',
       };
     } finally {
       client.close();

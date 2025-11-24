@@ -10,12 +10,12 @@ ffmpeg.setFfprobePath(ffprobeStatic.path);
 
 // Configuration
 const CONFIG = {
-  maxProbeBytes: 2 * 1024 * 1024,      // 2MB max download
-  minFileSize: 500 * 1024 * 1024,       // 500MB minimum
-  minDuration: 7200,                     // 2 hours in seconds
-  maxDuration: 14400,                    // 4 hours in seconds
-  timeout: 30000,                        // 30s timeout
-  probeTimeout: 15000,                   // 15s ffprobe timeout
+  maxProbeBytes: 2 * 1024 * 1024, // 2MB max download
+  minFileSize: 500 * 1024 * 1024, // 500MB minimum
+  minDuration: 7200, // 2 hours in seconds
+  maxDuration: 14400, // 4 hours in seconds
+  timeout: 30000, // 30s timeout
+  probeTimeout: 15000, // 15s ffprobe timeout
 };
 
 class Prober {
@@ -77,7 +77,7 @@ class Prober {
         timeout: CONFIG.timeout,
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; VideoCrawler/1.0)',
-          'Range': `bytes=0-${CONFIG.maxProbeBytes - 1}`,
+          Range: `bytes=0-${CONFIG.maxProbeBytes - 1}`,
         },
         maxContentLength: CONFIG.maxProbeBytes,
       });
@@ -121,7 +121,7 @@ class Prober {
 
         const duration = metadata?.format?.duration;
         const streams = metadata?.streams || [];
-        const videoStream = streams.find(s => s.codec_type === 'video');
+        const videoStream = streams.find((s) => s.codec_type === 'video');
 
         resolve({
           success: true,
@@ -258,7 +258,6 @@ class Prober {
         meetsCriteria: null, // Unknown - duration not detected
         note: 'Duration could not be determined from partial file',
       };
-
     } finally {
       // Clean up temp file
       if (fs.existsSync(download.tempFile)) {

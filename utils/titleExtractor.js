@@ -19,7 +19,10 @@ function extractTitle(filename) {
   title = title.replace(/\.(mp4|mkv|avi|mov|webm|m4v|mpg|mpeg|ogv|flv|wmv)$/i, '');
 
   // Remove quality indicators
-  title = title.replace(/\b(1080p|720p|480p|2160p|4K|UHD|HDR|BluRay|BRRip|WEBRip|WEB-DL|DVDRip)\b/gi, '');
+  title = title.replace(
+    /\b(1080p|720p|480p|2160p|4K|UHD|HDR|BluRay|BRRip|WEBRip|WEB-DL|DVDRip)\b/gi,
+    ''
+  );
 
   // Remove codec info
   title = title.replace(/\b(x264|x265|h264|h265|HEVC|AAC|DTS|DD5\.1)\b/gi, '');
