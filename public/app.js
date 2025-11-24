@@ -38,6 +38,9 @@ async function startCrawl(url, maxPages, enableProbing = false) {
     emptyState.classList.add('hidden');
     resultsContainer.classList.add('hidden');
 
+    // Show info toast about crawl starting
+    toast.info(`Starting crawl: ${url}`, 3000);
+
     const response = await fetch(`${API_BASE_URL}/api/crawl`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -47,6 +50,14 @@ async function startCrawl(url, maxPages, enableProbing = false) {
     const data = await response.json();
 
     if (data.success) {
+      // Show database optimization info if pages were loaded
+      if (data.crawledPagesLoaded > 0) {
+        toast.info(`Loaded ${data.crawledPagesLoaded} previously crawled pages from database`, 6000);
+      }
+
+      // Show success toast
+      toast.success(`Found ${data.videosFound} videos in ${data.pagesScanned} pages`, 5000);
+
       showStatus('success', `Found ${data.videosFound} videos`);
       pagesScannedEl.textContent = data.pagesScanned;
       videosFoundEl.textContent = data.videosFound;
@@ -60,9 +71,11 @@ async function startCrawl(url, maxPages, enableProbing = false) {
       }
     } else {
       showStatus('error', data.error || 'Crawl failed');
+      toast.error(data.error || 'Crawl failed', 7000);
     }
   } catch (error) {
     showStatus('error', 'Server connection failed');
+    toast.error('Server connection failed', 7000);
   } finally {
     setLoading(false);
   }
@@ -124,6 +137,16 @@ function escapeHtml(text) {
 }
 
 // Health check
-fetch(`${API_BASE_URL}/api/health`).catch(() => {
-  showStatus('error', 'Server not running - start with: npm start');
-});
+fetch(`${API_BASE_URL}/api/health`)
+  .then((res) => res.json())
+  .then((data) => {
+    if (data.database === 'connected') {
+      toast.success('Connected to database', 3000);
+    } else {
+      toast.warning('Database not connected - using memory mode', 5000);
+    }
+  })
+  .catch(() => {
+    showStatus('error', 'Server not running - start with: npm start');
+    toast.error('Server not running - start with: npm start', 0);
+  });

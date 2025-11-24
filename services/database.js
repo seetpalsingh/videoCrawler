@@ -583,6 +583,52 @@ function getCrawlHistorySQLite(limit) {
   return db.prepare('SELECT * FROM crawl_jobs ORDER BY started_at DESC LIMIT ?').all(limit);
 }
 
+/**
+ * Get all previously crawled page URL hashes
+ * Returns a Set of hashes for quick lookup
+ */
+function getCrawledPageHashes() {
+  if (!db) return new Set();
+
+  try {
+    if (dbType === 'mysql') {
+      return getCrawledPageHashesMySQL();
+    } else {
+      return getCrawledPageHashesSQLite();
+    }
+  } catch (error) {
+    console.error('Error fetching crawled page hashes:', error.message);
+    return new Set();
+  }
+}
+
+/**
+ * Get crawled page hashes from MySQL
+ */
+function getCrawledPageHashesMySQL() {
+  return new Promise((resolve) => {
+    const sql = 'SELECT DISTINCT source_url_hash FROM discovered_videos WHERE source_url_hash IS NOT NULL';
+    db.query(sql, (err, results) => {
+      if (err) {
+        console.error('MySQL crawled pages fetch error:', err.message);
+        resolve(new Set());
+      } else {
+        const hashes = new Set(results.map(row => row.source_url_hash));
+        resolve(hashes);
+      }
+    });
+  });
+}
+
+/**
+ * Get crawled page hashes from SQLite
+ */
+function getCrawledPageHashesSQLite() {
+  const stmt = db.prepare('SELECT DISTINCT source_url_hash FROM discovered_videos WHERE source_url_hash IS NOT NULL');
+  const results = stmt.all();
+  return new Set(results.map(row => row.source_url_hash));
+}
+
 module.exports = {
   initDatabase,
   saveVideo,
@@ -593,4 +639,5 @@ module.exports = {
   addSource,
   getSources,
   getCrawlHistory,
+  getCrawledPageHashes,
 };

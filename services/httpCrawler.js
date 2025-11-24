@@ -1,8 +1,10 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
 const { URL } = require('url');
+const crypto = require('crypto');
 const { extractTitle, extractYear } = require('../utils/titleExtractor');
 const Prober = require('./prober');
+const db = require('./database');
 
 class HTTPCrawler {
   constructor(options = {}) {
@@ -32,10 +34,18 @@ class HTTPCrawler {
       '.tif',
     ];
     this.visitedUrls = new Set();
+    this.crawledPageHashes = new Set(); // Hashes of pages already crawled from DB
     this.foundVideos = [];
     this.foundImages = [];
     this.enableProbing = options.enableProbing || false;
     this.prober = this.enableProbing ? new Prober() : null;
+  }
+
+  /**
+   * Generate URL hash for deduplication
+   */
+  getUrlHash(url) {
+    return crypto.createHash('sha256').update(url).digest('hex');
   }
 
   /**
@@ -213,12 +223,19 @@ class HTTPCrawler {
       return;
     }
 
-    // Check if already visited
+    // Check if already visited in this session
     if (this.visitedUrls.has(url)) {
       return;
     }
 
-    // Mark as visited
+    // Check if this page was already crawled (from database)
+    const urlHash = this.getUrlHash(url);
+    if (this.crawledPageHashes.has(urlHash)) {
+      console.log(`Skipping already crawled page: ${url}`);
+      return;
+    }
+
+    // Mark as visited in this session
     this.visitedUrls.add(url);
     pagesScanned.count++;
 
@@ -239,10 +256,12 @@ class HTTPCrawler {
     if (isHtml) {
       // Extract all links from the page
       const links = this.extractVideoLinks(result.data, url);
+      let videosFoundOnThisPage = 0;
 
       for (const link of links) {
         // If it's a video file, add to results
         if (this.isVideoFile(link)) {
+          videosFoundOnThisPage++;
           console.log(`Found video: ${link}`);
 
           // Extract and clean filename
@@ -302,6 +321,11 @@ class HTTPCrawler {
           );
         }
       }
+
+      // Mark this page as crawled by adding its hash to the set
+      if (videosFoundOnThisPage > 0) {
+        this.crawledPageHashes.add(urlHash);
+      }
     }
   }
 
@@ -322,6 +346,12 @@ class HTTPCrawler {
       console.log(`Base domain: ${baseDomain}`);
       console.log(`Base path: ${basePath} (will not crawl parent folders)`);
 
+      // Load previously crawled page hashes from database
+      console.log('Loading previously crawled pages from database...');
+      this.crawledPageHashes = await db.getCrawledPageHashes();
+      const crawledPagesCount = this.crawledPageHashes.size;
+      console.log(`Loaded ${crawledPagesCount} previously crawled pages`);
+
       const pagesScanned = { count: 0 };
 
       // Start crawling
@@ -332,6 +362,7 @@ class HTTPCrawler {
         pagesScanned: pagesScanned.count,
         videosFound: this.foundVideos.length,
         videos: this.foundVideos,
+        crawledPagesLoaded: crawledPagesCount,
       };
     } catch (error) {
       console.error('HTTP Crawl Error:', error);
