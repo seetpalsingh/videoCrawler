@@ -79,6 +79,14 @@ header h1 {
   cursor: not-allowed;
 }
 
+.btn-stop {
+  background: #ef4444 !important;
+}
+
+.btn-stop:hover:not(:disabled) {
+  background: #dc2626 !important;
+}
+
 /* Probe Toggle */
 .probe-toggle {
   display: flex;

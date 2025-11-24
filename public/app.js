@@ -17,8 +17,25 @@ const videosFoundEl = document.getElementById('videosFound');
 
 const enableProbingInput = document.getElementById('enableProbing');
 
+// Track active SSE connection
+let activeEventSource = null;
+let videosFoundCount = 0;
+
 crawlForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+
+  // If crawling, stop it
+  if (activeEventSource) {
+    activeEventSource.close();
+    activeEventSource = null;
+    setLoading(false);
+    crawlBtn.textContent = 'Crawl';
+    crawlBtn.classList.remove('btn-stop');
+    toast.info('Crawl stopped', 2000);
+    showStatus('warning', 'Crawl stopped by user');
+    return;
+  }
+
   const url = ftpUrlInput.value.trim();
   const maxPages = parseInt(maxPagesInput.value);
   const enableProbing = enableProbingInput?.checked || false;
@@ -33,51 +50,134 @@ crawlForm.addEventListener('submit', async (e) => {
 
 async function startCrawl(url, maxPages, enableProbing = false) {
   try {
+    // Close any existing connection
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+
+    // Reset counters
+    videosFoundCount = 0;
     setLoading(true, enableProbing);
     hideStatus();
     emptyState.classList.add('hidden');
-    resultsContainer.classList.add('hidden');
+    resultsContainer.classList.remove('hidden');
+    resultsBody.innerHTML = '';
+    resultsSummary.classList.remove('hidden');
+    pagesScannedEl.textContent = '0';
+    videosFoundEl.textContent = '0';
+
+    // Show crawl button as stop button (enable it so user can click to stop)
+    crawlBtn.textContent = 'Stop';
+    crawlBtn.classList.add('btn-stop');
+    crawlBtn.disabled = false;
 
     // Show info toast about crawl starting
-    toast.info(`Starting crawl: ${url}`, 3000);
+    toast.info(`Starting real-time crawl: ${url}`, 3000);
 
-    const response = await fetch(`${API_BASE_URL}/api/crawl`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ftpUrl: url, maxPages, enableProbing }),
+    // Create EventSource for SSE
+    const eventSourceUrl = `${API_BASE_URL}/api/crawl/stream?url=${encodeURIComponent(url)}&maxPages=${maxPages}&enableProbing=${enableProbing}`;
+    activeEventSource = new EventSource(eventSourceUrl);
+
+    // Handle progress events
+    activeEventSource.addEventListener('progress', (event) => {
+      const data = JSON.parse(event.data);
+      pagesScannedEl.textContent = data.pagesScanned;
+      const displayMax = data.maxPages <= 0 ? 'unlimited' : data.maxPages;
+      showStatus('info', `Crawling: ${data.pagesScanned}/${displayMax} pages`);
     });
 
-    const data = await response.json();
+    // Handle video_found events
+    activeEventSource.addEventListener('video_found', (event) => {
+      const video = JSON.parse(event.data);
+      if (video.url) {
+        // Only add to display if video has URL (complete data)
+        videosFoundCount++;
+        videosFoundEl.textContent = videosFoundCount;
+        addVideoToResults(video, videosFoundCount);
+      }
+    });
 
-    if (data.success) {
+    // Handle complete event
+    activeEventSource.addEventListener('complete', (event) => {
+      const data = JSON.parse(event.data);
+      setLoading(false);
+      activeEventSource.close();
+      activeEventSource = null;
+
+      // Reset button
+      crawlBtn.textContent = 'Crawl';
+      crawlBtn.classList.remove('btn-stop');
+
       // Show database optimization info if pages were loaded
       if (data.crawledPagesLoaded > 0) {
         toast.info(`Loaded ${data.crawledPagesLoaded} previously crawled pages from database`, 6000);
       }
 
       // Show success toast
-      toast.success(`Found ${data.videosFound} videos in ${data.pagesScanned} pages`, 5000);
+      toast.success(`Crawl complete! Found ${data.videosFound} videos in ${data.pagesScanned} pages`, 5000);
+      showStatus('success', `Found ${data.videosFound} videos in ${data.pagesScanned} pages`);
 
-      showStatus('success', `Found ${data.videosFound} videos`);
-      pagesScannedEl.textContent = data.pagesScanned;
-      videosFoundEl.textContent = data.videosFound;
-      resultsSummary.classList.remove('hidden');
-
-      if (data.videosFound > 0) {
-        displayResults(data.videos);
-      } else {
+      if (data.videosFound === 0) {
         emptyState.textContent = 'No videos found';
         emptyState.classList.remove('hidden');
+        resultsContainer.classList.add('hidden');
       }
-    } else {
-      showStatus('error', data.error || 'Crawl failed');
-      toast.error(data.error || 'Crawl failed', 7000);
-    }
+    });
+
+    // Handle error event
+    activeEventSource.addEventListener('error', (event) => {
+      let errorMessage = 'Crawl failed';
+      try {
+        const data = JSON.parse(event.data);
+        errorMessage = data.error || errorMessage;
+      } catch (e) {
+        // Connection error
+        errorMessage = 'Connection lost or server error';
+      }
+
+      setLoading(false);
+      activeEventSource.close();
+      activeEventSource = null;
+
+      // Reset button
+      crawlBtn.textContent = 'Crawl';
+      crawlBtn.classList.remove('btn-stop');
+
+      showStatus('error', errorMessage);
+      toast.error(errorMessage, 7000);
+    });
+
+    // Handle EventSource errors (connection issues)
+    activeEventSource.onerror = (error) => {
+      console.error('EventSource error:', error);
+      setLoading(false);
+      if (activeEventSource) {
+        activeEventSource.close();
+        activeEventSource = null;
+      }
+
+      // Reset button
+      crawlBtn.textContent = 'Crawl';
+      crawlBtn.classList.remove('btn-stop');
+
+      if (videosFoundCount === 0) {
+        showStatus('error', 'Connection error or crawl failed');
+        toast.error('Connection error or crawl failed', 7000);
+      }
+    };
   } catch (error) {
-    showStatus('error', 'Server connection failed');
-    toast.error('Server connection failed', 7000);
-  } finally {
     setLoading(false);
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+    showStatus('error', 'Failed to start crawl');
+    toast.error('Failed to start crawl', 7000);
+
+    // Reset button
+    crawlBtn.textContent = 'Crawl';
+    crawlBtn.classList.remove('btn-stop');
   }
 }
 
@@ -106,6 +206,35 @@ function displayResults(videos) {
         `;
     resultsBody.appendChild(row);
   });
+}
+
+function addVideoToResults(video, index) {
+  const format = getFileExtension(video.rawName || video.name);
+  const duration = video.durationHuman || '-';
+  const row = document.createElement('tr');
+
+  // Highlight if meets criteria
+  if (video.meetsCriteria === true) {
+    row.classList.add('meets-criteria');
+  }
+
+  row.innerHTML = `
+          <td>${index}</td>
+          <td class="title-cell" title="${escapeHtml(video.name)}">${escapeHtml(video.name)}</td>
+          <td>${video.year || '-'}</td>
+          <td>${video.sizeFormatted || '-'}</td>
+          <td>${duration}</td>
+          <td><span class="badge">${format}</span></td>
+          <td><a href="${escapeHtml(video.url)}" class="btn-link" target="_blank">Open</a></td>
+      `;
+
+  // Add with animation
+  row.style.opacity = '0';
+  resultsBody.appendChild(row);
+  setTimeout(() => {
+    row.style.transition = 'opacity 0.3s';
+    row.style.opacity = '1';
+  }, 10);
 }
 
 function setLoading(isLoading, isProbing = false) {

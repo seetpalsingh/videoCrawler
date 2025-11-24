@@ -1143,6 +1143,585 @@ export default {
 
 ---
 
+## Step 3: Tree View & Series Organization
+
+### Overview
+Add hierarchical tree view for organizing discovered videos by series/episodes, with dedicated sub-pages in the library for browsing series content.
+
+### Database Schema Updates
+
+**Add new table: `video_series`**
+```sql
+CREATE TABLE video_series (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    series_name TEXT NOT NULL,
+    series_slug TEXT UNIQUE,
+    total_episodes INTEGER DEFAULT 0,
+    total_seasons INTEGER DEFAULT 0,
+    discovered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_series_name (series_name),
+    INDEX idx_series_slug (series_slug)
+);
+```
+
+**Add new table: `video_episodes`**
+```sql
+CREATE TABLE video_episodes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    series_id INTEGER NOT NULL,
+    video_id INTEGER NOT NULL,
+    season_number INTEGER,
+    episode_number INTEGER,
+    episode_title TEXT,
+    detected_pattern TEXT COMMENT 'e.g., S01E05, 1x05, etc.',
+    FOREIGN KEY (series_id) REFERENCES video_series(id) ON DELETE CASCADE,
+    FOREIGN KEY (video_id) REFERENCES discovered_videos(id) ON DELETE CASCADE,
+    UNIQUE(series_id, season_number, episode_number),
+    INDEX idx_series (series_id),
+    INDEX idx_season (season_number),
+    INDEX idx_episode (episode_number)
+);
+```
+
+### Episode Detection Patterns
+
+**Regex patterns to detect**:
+```javascript
+const EPISODE_PATTERNS = [
+  /S(\d+)E(\d+)/i,           // S01E05, S1E5
+  /(\d+)x(\d+)/i,            // 1x05, 01x05
+  /Season[\s.]?(\d+)[\s.]?Episode[\s.]?(\d+)/i,  // Season 1 Episode 5
+  /Ep?\.?\s*(\d+)/i,         // Ep5, E5, Episode 5
+  /Part[\s.]?(\d+)/i,        // Part 5
+];
+```
+
+### Series Name Extraction Strategy
+
+**Extract series name from directory path/parent folder (NOT from filename)**:
+
+```javascript
+extractSeriesName(url, path) {
+  // Strategy 1: Use parent directory name
+  // Example: /TV_Series/Breaking.Bad/Season.01/ -> "Breaking Bad"
+  const pathParts = path.split('/').filter(Boolean);
+
+  if (pathParts.length >= 2) {
+    // Get parent folder (likely series name)
+    const seriesFolder = pathParts[pathParts.length - 2];
+    return this.cleanSeriesName(seriesFolder);
+  }
+
+  // Strategy 2: Extract from URL path
+  const urlObj = new URL(url);
+  const urlParts = urlObj.pathname.split('/').filter(Boolean);
+
+  // TV_Series/Breaking.Bad.S01E05.../file.mp4
+  // Use second-to-last part as series name
+  if (urlParts.length >= 2) {
+    return this.cleanSeriesName(urlParts[urlParts.length - 2]);
+  }
+
+  return null;
+}
+
+cleanSeriesName(folderName) {
+  return folderName
+    .replace(/\./g, ' ')           // Breaking.Bad -> Breaking Bad
+    .replace(/Season[\s.]*\d+/gi, '') // Remove "Season 01"
+    .replace(/\d{4}/g, '')         // Remove years
+    .replace(/\[.*?\]/g, '')       // Remove [tags]
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+```
+
+**Important**: Keep original filename intact, only use path for series name extraction.
+
+**Examples**:
+```
+URL:  http://ftp.ctgfun.com/TV_Series/Breaking.Bad/Breaking.Bad.S01E05.1080p.mp4
+Path: /TV_Series/Breaking.Bad/
+→ Series: "Breaking Bad" (from path)
+→ Season: 1, Episode: 5 (from S01E05 pattern)
+→ Filename: "Breaking.Bad.S01E05.1080p.mp4" (unchanged)
+
+URL:  http://example.com/Shows/Game.of.Thrones.S02E10/episode.mp4
+Path: /Shows/Game.of.Thrones.S02E10/
+→ Series: "Game of Thrones" (from parent folder)
+→ Season: 2, Episode: 10
+→ Filename: "episode.mp4" (unchanged)
+```
+
+### Frontend Components
+
+**1. Library Tree View**
+```vue
+<template>
+  <div class="library-layout">
+    <!-- Left Sidebar: Series Tree -->
+    <aside class="series-sidebar">
+      <h2>TV Series</h2>
+      <div class="series-tree">
+        <div v-for="series in seriesList"
+             :key="series.id"
+             class="series-item"
+             @click="selectSeries(series)">
+          <span class="icon">📁</span>
+          <div class="series-info">
+            <h3>{{ series.name }}</h3>
+            <small>{{ series.totalSeasons }} seasons • {{ series.totalEpisodes }} episodes</small>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content: Episodes Grid -->
+    <main class="episodes-content">
+      <div v-if="selectedSeries">
+        <h1>{{ selectedSeries.name }}</h1>
+
+        <!-- Season Tabs/Accordion -->
+        <div v-for="season in seasons" :key="season.number" class="season-section">
+          <h2>Season {{ season.number }}</h2>
+          <div class="episodes-grid">
+            <div v-for="ep in season.episodes" :key="ep.id" class="episode-card">
+              <div class="episode-badge">S{{ pad(ep.season) }}E{{ pad(ep.episode) }}</div>
+              <div class="episode-title">{{ ep.rawName }}</div>
+              <div class="episode-meta">
+                <span>{{ ep.sizeFormatted }}</span>
+                <span v-if="ep.duration">{{ ep.durationHuman }}</span>
+              </div>
+              <a :href="ep.url" class="download-btn" target="_blank">Download</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Placeholder when no series selected -->
+      <div v-else class="empty-state">
+        <p>Select a series from the sidebar</p>
+      </div>
+    </main>
+  </div>
+</template>
+```
+
+**2. Series Parser Service**
+```javascript
+class SeriesParser {
+  parseEpisodeInfo(filename, path, url) {
+    // Detect episode pattern
+    const episodeMatch = this.detectEpisodePattern(filename);
+    if (!episodeMatch) {
+      return null; // Not a series episode
+    }
+
+    // Extract series name from PATH, not filename
+    const seriesName = this.extractSeriesName(url, path);
+    if (!seriesName) {
+      return null; // Can't determine series
+    }
+
+    return {
+      seriesName,
+      season: episodeMatch.season,
+      episode: episodeMatch.episode,
+      pattern: episodeMatch.pattern
+    };
+  }
+
+  detectEpisodePattern(filename) {
+    const patterns = [
+      { regex: /S(\d+)E(\d+)/i, type: 'standard' },
+      { regex: /(\d+)x(\d+)/i, type: 'shorthand' },
+      { regex: /Season[\s.]?(\d+)[\s.]?Episode[\s.]?(\d+)/i, type: 'long' },
+    ];
+
+    for (const { regex, type } of patterns) {
+      const match = filename.match(regex);
+      if (match) {
+        return {
+          season: parseInt(match[1]),
+          episode: parseInt(match[2]),
+          pattern: match[0],
+          type
+        };
+      }
+    }
+
+    return null;
+  }
+
+  extractSeriesName(url, path) {
+    // Use directory structure to determine series name
+    const pathParts = path.split('/').filter(Boolean);
+
+    if (pathParts.length >= 2) {
+      const seriesFolder = pathParts[pathParts.length - 2];
+      return this.cleanSeriesName(seriesFolder);
+    }
+
+    return null;
+  }
+
+  cleanSeriesName(folderName) {
+    return folderName
+      .replace(/\./g, ' ')
+      .replace(/Season[\s.]*\d+/gi, '')
+      .replace(/\d{4}/g, '')
+      .replace(/\[.*?\]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  slugify(text) {
+    return text.toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  async processVideo(video) {
+    const episodeInfo = this.parseEpisodeInfo(
+      video.rawName,
+      video.path,
+      video.url
+    );
+
+    if (!episodeInfo) {
+      return; // Not a series episode
+    }
+
+    // Find or create series
+    let series = await db.findSeries(episodeInfo.seriesName);
+    if (!series) {
+      series = await db.createSeries({
+        series_name: episodeInfo.seriesName,
+        series_slug: this.slugify(episodeInfo.seriesName)
+      });
+    }
+
+    // Link episode to series
+    await db.createEpisode({
+      series_id: series.id,
+      video_id: video.id,
+      season_number: episodeInfo.season,
+      episode_number: episodeInfo.episode,
+      episode_title: video.name,
+      detected_pattern: episodeInfo.pattern
+    });
+
+    // Update series counts
+    await db.updateSeriesCounts(series.id);
+  }
+}
+```
+
+### API Endpoints
+
+```javascript
+// Get all series (for sidebar)
+GET /api/library/series
+Response: [
+  {
+    id: 1,
+    name: "Breaking Bad",
+    slug: "breaking-bad",
+    totalSeasons: 5,
+    totalEpisodes: 62,
+    discoveredAt: "2025-11-24T10:00:00Z"
+  }
+]
+
+// Get series details with episodes grouped by season
+GET /api/library/series/:slug
+Response: {
+  id: 1,
+  name: "Breaking Bad",
+  slug: "breaking-bad",
+  seasons: [
+    {
+      number: 1,
+      episodes: [
+        {
+          id: 1,
+          season: 1,
+          episode: 5,
+          rawName: "Breaking.Bad.S01E05.1080p.mp4",
+          url: "http://...",
+          sizeFormatted: "1.5 GB",
+          duration: 3480,
+          durationHuman: "58m",
+          pattern: "S01E05"
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Database Service Updates
+
+```javascript
+// database.js additions
+function createSeries(data) {
+  const stmt = db.prepare(`
+    INSERT INTO video_series (series_name, series_slug)
+    VALUES (?, ?)
+    ON CONFLICT(series_slug) DO UPDATE SET series_name = excluded.series_name
+  `);
+  return stmt.run(data.series_name, data.series_slug);
+}
+
+function findSeries(name) {
+  const stmt = db.prepare('SELECT * FROM video_series WHERE series_name = ?');
+  return stmt.get(name);
+}
+
+function createEpisode(data) {
+  const stmt = db.prepare(`
+    INSERT OR REPLACE INTO video_episodes
+    (series_id, video_id, season_number, episode_number, episode_title, detected_pattern)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  return stmt.run(
+    data.series_id,
+    data.video_id,
+    data.season_number,
+    data.episode_number,
+    data.episode_title,
+    data.detected_pattern
+  );
+}
+
+function getAllSeries() {
+  const stmt = db.prepare(`
+    SELECT * FROM video_series
+    ORDER BY series_name ASC
+  `);
+  return stmt.all();
+}
+
+function getSeriesWithEpisodes(slug) {
+  // Get series info
+  const series = db.prepare('SELECT * FROM video_series WHERE series_slug = ?').get(slug);
+  if (!series) return null;
+
+  // Get all episodes with video details
+  const episodes = db.prepare(`
+    SELECT
+      ve.*,
+      dv.raw_name, dv.file_url as url, dv.size_formatted as sizeFormatted,
+      dv.duration_seconds as duration, dv.duration_human as durationHuman
+    FROM video_episodes ve
+    JOIN discovered_videos dv ON ve.video_id = dv.id
+    WHERE ve.series_id = ?
+    ORDER BY ve.season_number, ve.episode_number
+  `).all(series.id);
+
+  // Group by season
+  const seasons = {};
+  episodes.forEach(ep => {
+    if (!seasons[ep.season_number]) {
+      seasons[ep.season_number] = { number: ep.season_number, episodes: [] };
+    }
+    seasons[ep.season_number].episodes.push(ep);
+  });
+
+  return {
+    ...series,
+    seasons: Object.values(seasons)
+  };
+}
+
+function updateSeriesCounts(seriesId) {
+  const counts = db.prepare(`
+    SELECT
+      COUNT(DISTINCT season_number) as totalSeasons,
+      COUNT(*) as totalEpisodes
+    FROM video_episodes
+    WHERE series_id = ?
+  `).get(seriesId);
+
+  db.prepare(`
+    UPDATE video_series
+    SET total_seasons = ?, total_episodes = ?
+    WHERE id = ?
+  `).run(counts.totalSeasons, counts.totalEpisodes, seriesId);
+}
+```
+
+### Server.js Updates
+
+```javascript
+// Add new routes
+app.get('/api/library/series', (req, res) => {
+  try {
+    const series = db.getAllSeries();
+    res.json({ success: true, series });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.get('/api/library/series/:slug', (req, res) => {
+  try {
+    const series = db.getSeriesWithEpisodes(req.params.slug);
+    if (!series) {
+      return res.status(404).json({ success: false, error: 'Series not found' });
+    }
+    res.json({ success: true, series });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+```
+
+### Integration with Crawler
+
+```javascript
+// In httpCrawler.js, after saving video
+if (videoData.id) {
+  const seriesParser = new SeriesParser();
+  await seriesParser.processVideo(videoData);
+}
+```
+
+### UI Styling
+
+```css
+.library-layout {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 20px;
+  height: calc(100vh - 100px);
+}
+
+.series-sidebar {
+  background: #16213e;
+  border-radius: 8px;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.series-item {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: all 0.2s;
+}
+
+.series-item:hover,
+.series-item.active {
+  background: #1a1a3e;
+  border-left: 3px solid #667eea;
+}
+
+.episodes-content {
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.season-section {
+  margin-bottom: 40px;
+}
+
+.season-section h2 {
+  color: #667eea;
+  border-bottom: 2px solid #333;
+  padding-bottom: 10px;
+  margin-bottom: 20px;
+}
+
+.episodes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 16px;
+}
+
+.episode-card {
+  background: #16213e;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 16px;
+  transition: transform 0.2s;
+}
+
+.episode-card:hover {
+  transform: translateY(-2px);
+  border-color: #667eea;
+}
+
+.episode-badge {
+  font-size: 20px;
+  font-weight: bold;
+  color: #667eea;
+  margin-bottom: 8px;
+}
+
+.episode-title {
+  font-size: 14px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episode-meta {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 12px;
+}
+
+.download-btn {
+  display: block;
+  padding: 8px;
+  background: #667eea;
+  color: white;
+  text-align: center;
+  border-radius: 4px;
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.download-btn:hover {
+  background: #5a6fd6;
+}
+```
+
+### Implementation Tasks
+
+**Phase 3A: Database & Backend (2 days)**
+1. Add `video_series` and `video_episodes` tables to database.js schema
+2. Implement SeriesParser class with path-based name extraction
+3. Add database methods: createSeries, findSeries, createEpisode, etc.
+4. Add API routes: GET /api/library/series and GET /api/library/series/:slug
+5. Integrate SeriesParser into crawler save flow
+
+**Phase 3B: Frontend (3 days)**
+1. Create library.html page with two-column layout
+2. Create series sidebar component (tree view)
+3. Create episodes grid with season grouping
+4. Add routing support for /library/series/:slug
+5. Style with dark theme matching existing UI
+6. Connect to API endpoints
+
+**Phase 3C: Testing (1 day)**
+1. Test with TV_Series URLs from ftp.ctgfun.com
+2. Verify series name extraction from paths
+3. Test episode pattern detection (S01E05, 1x05, etc.)
+4. Test season grouping and sorting
+5. Handle edge cases (non-series videos, ambiguous patterns)
+
+### Total Time: ~6 days
+
+---
+
 ## Implementation Phases
 
 ### Phase 1: Database Setup (2 days)

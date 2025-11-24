@@ -51,7 +51,7 @@ class FTPCrawler {
   /**
    * Recursively list files in FTP directory
    */
-  async recursiveList(client, path, currentDepth, maxDepth, pagesScanned) {
+  async recursiveList(client, path, currentDepth, maxDepth, pagesScanned, callbacks = {}) {
     // If maxDepth is 0 or negative, crawl unlimited. Otherwise check limits.
     if (maxDepth > 0 && (currentDepth > maxDepth || pagesScanned.count >= maxDepth)) {
       return [];
@@ -60,6 +60,16 @@ class FTPCrawler {
     try {
       console.log(`Scanning directory: ${path} (depth: ${currentDepth})`);
       pagesScanned.count++;
+
+      // Emit progress event
+      if (callbacks.onProgress) {
+        callbacks.onProgress({
+          pagesScanned: pagesScanned.count,
+          maxPages: maxDepth,
+          currentPath: path,
+          currentDepth,
+        });
+      }
 
       const items = await client.list(path);
       let allFiles = [];
@@ -76,7 +86,8 @@ class FTPCrawler {
               fullPath,
               currentDepth + 1,
               maxDepth,
-              pagesScanned
+              pagesScanned,
+              callbacks
             );
             allFiles = allFiles.concat(subFiles);
           }
@@ -85,7 +96,7 @@ class FTPCrawler {
           const decodedName = this.decodeFilename(item.name);
           const cleanTitle = extractTitle(decodedName);
           const year = extractYear(decodedName);
-          allFiles.push({
+          const videoData = {
             name: cleanTitle,
             rawName: item.name,
             path: fullPath,
@@ -93,7 +104,13 @@ class FTPCrawler {
             sizeFormatted: this.formatSize(item.size),
             year: year,
             modifiedAt: item.modifiedAt,
-          });
+          };
+          allFiles.push(videoData);
+
+          // Emit video_found event (without URL yet, will be added later)
+          if (callbacks.onVideoFound) {
+            callbacks.onVideoFound({ ...videoData, url: null });
+          }
         }
       }
 
@@ -124,7 +141,7 @@ class FTPCrawler {
   /**
    * Main crawl function
    */
-  async crawl(ftpUrl, maxPages = 10) {
+  async crawl(ftpUrl, maxPages = 10, callbacks = {}) {
     const client = new Client();
     client.ftp.timeout = 30000; // 30 second timeout
 
@@ -149,11 +166,16 @@ class FTPCrawler {
       console.log('Connected successfully!');
 
       // Start recursive crawl from root
-      const foundVideos = await this.recursiveList(client, '/', 0, maxPages, pagesScanned);
+      const foundVideos = await this.recursiveList(client, '/', 0, maxPages, pagesScanned, callbacks);
 
       // Add full URL to each video
       foundVideos.forEach((video) => {
         video.url = `ftp://${host}:${port}${video.path}`;
+
+        // Emit video with URL (update event)
+        if (callbacks.onVideoFound) {
+          callbacks.onVideoFound(video);
+        }
       });
 
       return {

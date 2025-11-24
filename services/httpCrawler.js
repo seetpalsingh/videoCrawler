@@ -217,7 +217,7 @@ class HTTPCrawler {
   /**
    * Recursively crawl pages
    */
-  async crawlPage(url, baseDomain, basePath, currentDepth, maxDepth, pagesScanned) {
+  async crawlPage(url, baseDomain, basePath, currentDepth, maxDepth, pagesScanned, callbacks = {}) {
     // Check limits (if maxDepth is 0 or negative, crawl unlimited)
     if (maxDepth > 0 && (currentDepth > maxDepth || pagesScanned.count >= maxDepth)) {
       return;
@@ -241,6 +241,16 @@ class HTTPCrawler {
 
     const depthDisplay = maxDepth <= 0 ? 'unlimited' : maxDepth;
     console.log(`Crawling [${pagesScanned.count}/${depthDisplay}]: ${url}`);
+
+    // Emit progress event
+    if (callbacks.onProgress) {
+      callbacks.onProgress({
+        pagesScanned: pagesScanned.count,
+        maxPages: maxDepth,
+        currentUrl: url,
+        currentDepth,
+      });
+    }
 
     // Fetch page
     const result = await this.fetchPage(url);
@@ -304,6 +314,11 @@ class HTTPCrawler {
           }
 
           this.foundVideos.push(videoData);
+
+          // Emit video_found event
+          if (callbacks.onVideoFound) {
+            callbacks.onVideoFound(videoData);
+          }
         }
         // If it's a page on the same domain and within base path, crawl it
         // If maxDepth is 0 or negative (unlimited), always recurse. Otherwise check limits.
@@ -317,7 +332,8 @@ class HTTPCrawler {
             basePath,
             currentDepth + 1,
             maxDepth,
-            pagesScanned
+            pagesScanned,
+            callbacks
           );
         }
       }
@@ -332,7 +348,7 @@ class HTTPCrawler {
   /**
    * Main crawl function
    */
-  async crawl(httpUrl, maxPages = 10) {
+  async crawl(httpUrl, maxPages = 10, callbacks = {}) {
     try {
       // Reset state
       this.visitedUrls.clear();
@@ -355,7 +371,7 @@ class HTTPCrawler {
       const pagesScanned = { count: 0 };
 
       // Start crawling
-      await this.crawlPage(httpUrl, baseDomain, basePath, 0, maxPages, pagesScanned);
+      await this.crawlPage(httpUrl, baseDomain, basePath, 0, maxPages, pagesScanned, callbacks);
 
       return {
         success: true,

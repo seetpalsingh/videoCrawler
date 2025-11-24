@@ -95,6 +95,103 @@ app.post('/api/crawl', async (req, res) => {
 });
 
 /**
+ * GET /api/crawl/stream
+ * Stream crawl progress in real-time using Server-Sent Events (SSE)
+ */
+app.get('/api/crawl/stream', async (req, res) => {
+  const { url, maxPages = parseInt(process.env.MAX_PAGES) || 10, enableProbing = 'false' } = req.query;
+
+  if (!url) {
+    return res.status(400).json({ success: false, error: 'URL parameter is required' });
+  }
+
+  const urlTrimmed = url.trim();
+  const maxPagesInt = parseInt(maxPages);
+  const enableProbingBool = enableProbing === 'true';
+
+  // Set up SSE headers
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no'); // Disable nginx buffering
+
+  // Helper to send SSE event
+  const sendEvent = (eventType, data) => {
+    res.write(`event: ${eventType}\n`);
+    res.write(`data: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    let crawler;
+    let crawlType;
+
+    if (urlTrimmed.startsWith('ftp://')) {
+      crawler = new FTPCrawler();
+      crawlType = 'ftp';
+    } else if (urlTrimmed.startsWith('http://') || urlTrimmed.startsWith('https://')) {
+      crawler = new HTTPCrawler({ enableProbing: enableProbingBool });
+      crawlType = 'http';
+    } else {
+      sendEvent('error', { error: 'URL must start with ftp://, http://, or https://' });
+      res.end();
+      return;
+    }
+
+    console.log(`Starting ${crawlType.toUpperCase()} stream crawl for: ${urlTrimmed}`);
+
+    // Create job in database
+    const jobId = await db.createCrawlJob(urlTrimmed, `${crawlType}_crawl_stream`);
+
+    // Callback for progress updates
+    const onProgress = (data) => {
+      sendEvent('progress', data);
+    };
+
+    // Callback for video found
+    const onVideoFound = (video) => {
+      sendEvent('video_found', video);
+    };
+
+    // Start crawling with callbacks
+    const result = await crawler.crawl(urlTrimmed, maxPagesInt, { onProgress, onVideoFound });
+
+    if (result.success) {
+      // Save videos to database
+      if (dbEnabled && result.videos.length > 0) {
+        const videosWithFormat = result.videos.map((v) => ({
+          ...v,
+          format: v.rawName ? v.rawName.split('.').pop().toUpperCase() : '',
+        }));
+        await db.saveVideos(videosWithFormat);
+        console.log(`Saved ${videosWithFormat.length} videos to database`);
+      }
+
+      // Update job status
+      await db.updateCrawlJob(jobId, {
+        status: 'completed',
+        pagesProcessed: result.pagesScanned,
+        videosFound: result.videosFound,
+      });
+
+      // Send completion event
+      sendEvent('complete', {
+        pagesScanned: result.pagesScanned,
+        videosFound: result.videosFound,
+        crawledPagesLoaded: result.crawledPagesLoaded || 0,
+      });
+    } else {
+      await db.updateCrawlJob(jobId, { status: 'failed' });
+      sendEvent('error', { error: result.error || 'Crawl failed' });
+    }
+  } catch (error) {
+    console.error('Stream crawl error:', error);
+    sendEvent('error', { error: error.message || 'Internal server error' });
+  } finally {
+    res.end();
+  }
+});
+
+/**
  * GET /api/videos
  * Get discovered videos from database
  */
