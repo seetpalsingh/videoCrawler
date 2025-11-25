@@ -11,7 +11,9 @@ ffmpeg.setFfprobePath(ffprobeStatic.path);
 // Configuration
 const CONFIG = {
   maxProbeBytes: 2 * 1024 * 1024, // 2MB max download
-  minFileSize: 500 * 1024 * 1024, // 500MB minimum
+  minFileSize: 500 * 1024 * 1024, // 500MB minimum for movies
+  maxMovieFileSize: 3 * 1024 * 1024 * 1024, // 3GB maximum for movies
+  maxSeriesFileSize: 1.5 * 1024 * 1024 * 1024, // 1.5GB maximum for series
   minDuration: 7200, // 2 hours in seconds
   maxDuration: 14400, // 4 hours in seconds
   timeout: 30000, // 30s timeout
@@ -52,9 +54,17 @@ class Prober {
 
   /**
    * Check if file meets size criteria
+   * For series: file must be <= 1.5GB
+   * For movies: file must be >= 500MB and <= 3GB
    */
-  meetsSizeCriteria(contentLength) {
-    return contentLength >= CONFIG.minFileSize;
+  meetsSizeCriteria(contentLength, isSeries = false) {
+    if (isSeries) {
+      // Series episodes: accept any size up to 1.5GB
+      return contentLength > 0 && contentLength <= CONFIG.maxSeriesFileSize;
+    } else {
+      // Movies: must be between 500MB and 3GB
+      return contentLength >= CONFIG.minFileSize && contentLength <= CONFIG.maxMovieFileSize;
+    }
   }
 
   /**
@@ -168,8 +178,9 @@ class Prober {
   /**
    * Full probe workflow: check size, then try to get duration
    */
-  async probe(url) {
-    console.log(`Probing: ${url}`);
+  async probe(url, isSeries = false) {
+    const fileType = isSeries ? 'series episode' : 'movie';
+    console.log(`Probing ${fileType}: ${url}`);
 
     // Step 1: Get file info via HEAD
     const fileInfo = await this.getFileInfo(url);
@@ -182,10 +193,22 @@ class Prober {
     }
 
     // Step 2: Check size criteria
-    if (!this.meetsSizeCriteria(fileInfo.contentLength)) {
+    if (!this.meetsSizeCriteria(fileInfo.contentLength, isSeries)) {
+      let errorMsg;
+      if (isSeries) {
+        errorMsg = `File too large: ${fileInfo.sizeFormatted} (max 1.5GB for series)`;
+      } else {
+        // Determine if movie is too small or too large
+        if (fileInfo.contentLength < CONFIG.minFileSize) {
+          errorMsg = `File too small: ${fileInfo.sizeFormatted} (min 500MB for movies)`;
+        } else {
+          errorMsg = `File too large: ${fileInfo.sizeFormatted} (max 3GB for movies)`;
+        }
+      }
+
       return {
         success: false,
-        error: `File too small: ${fileInfo.sizeFormatted} (min 500MB)`,
+        error: errorMsg,
         probeMethod: 'head_only',
         contentLength: fileInfo.contentLength,
         sizeFormatted: fileInfo.sizeFormatted,

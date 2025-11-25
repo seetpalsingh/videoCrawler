@@ -102,6 +102,22 @@ class HTTPCrawler {
   }
 
   /**
+   * Detect if filename matches series/episode patterns
+   */
+  detectSeriesPattern(filename) {
+    const episodePatterns = [
+      /S(\d+)E(\d+)/i,                          // S01E01
+      /(\d+)x(\d+)/i,                           // 1x01
+      /Season[\s.]?(\d+)[\s.]?Episode[\s.]?(\d+)/i,  // Season 1 Episode 1
+      /Ep?\.?\s*(\d+)/i,                        // Ep01, E01
+      /Part[\s.]?(\d+)/i,                       // Part 1
+      /Episode[\s.]?(\d+)/i,                    // Episode 1
+    ];
+
+    return episodePatterns.some(pattern => pattern.test(filename));
+  }
+
+  /**
    * Extract video links from HTML page
    */
   extractVideoLinks(html, baseUrl) {
@@ -282,6 +298,9 @@ class HTTPCrawler {
           const cleanTitle = extractTitle(decodedFilename);
           const year = extractYear(decodedFilename);
 
+          // Detect if this is a series episode
+          const isSeries = this.detectSeriesPattern(decodedFilename);
+
           // Detect language from filename and path
           const languageDetection = this.languageDetector.detect({
             filename: rawFilename,
@@ -305,11 +324,11 @@ class HTTPCrawler {
 
           // If probing is enabled, get detailed info
           if (this.prober) {
-            const probeResult = await this.prober.probe(link);
+            const probeResult = await this.prober.probe(link, isSeries);
 
-            // Skip files that don't meet size criteria (< 500MB)
+            // For series: skip if > 1.5GB, for movies: skip if < 500MB or > 3GB
             if (probeResult.skipped) {
-              console.log(`Skipped (too small): ${probeResult.sizeFormatted} - ${link}`);
+              console.log(`Skipped: ${probeResult.error} - ${link}`);
               continue;
             }
 
