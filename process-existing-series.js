@@ -12,13 +12,15 @@ async function processExistingSeries() {
     const videos = sqlite.prepare('SELECT * FROM discovered_videos').all();
     console.log(`Found ${videos.length} videos`);
 
-    // Episode patterns
+    // Episode patterns (with word boundaries to avoid false positives)
     const episodePatterns = [
       { regex: /S(\d+)E(\d+)/i, type: 'standard' },
       { regex: /(\d+)x(\d+)/i, type: 'shorthand' },
       { regex: /Season[\s.]?(\d+)[\s.]?Episode[\s.]?(\d+)/i, type: 'long' },
-      { regex: /Ep?\.?\s*(\d+)/i, type: 'episode_only' },
-      { regex: /Part[\s.]?(\d+)/i, type: 'part' },
+      { regex: /[\s._-]E(\d{1,3})[\s._-]/i, type: 'episode_only' },
+      { regex: /[\s._-]Ep\.?(\d{1,3})[\s._-]/i, type: 'episode_only' },
+      { regex: /[\s._-]Part[\s.]?(\d+)[\s._-]/i, type: 'part' },
+      { regex: /[\s._-]Episode[\s.]?(\d+)[\s._-]/i, type: 'episode_only' },
     ];
 
     const slugify = (text) =>

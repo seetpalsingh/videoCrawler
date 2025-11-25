@@ -138,12 +138,13 @@ class HTTPCrawler {
    */
   detectSeriesPattern(filename) {
     const episodePatterns = [
-      /S(\d+)E(\d+)/i,                          // S01E01
-      /(\d+)x(\d+)/i,                           // 1x01
-      /Season[\s.]?(\d+)[\s.]?Episode[\s.]?(\d+)/i,  // Season 1 Episode 1
-      /Ep?\.?\s*(\d+)/i,                        // Ep01, E01
-      /Part[\s.]?(\d+)/i,                       // Part 1
-      /Episode[\s.]?(\d+)/i,                    // Episode 1
+      /S(\d+)E(\d+)/i,                                    // S01E01, S1E1
+      /(\d+)x(\d+)/i,                                     // 1x01, 01x01
+      /Season[\s.]?(\d+)[\s.]?Episode[\s.]?(\d+)/i,      // Season 1 Episode 1
+      /[\s._-]E(\d{1,3})[\s._-]/i,                       // E01, E1 (with boundaries)
+      /[\s._-]Ep\.?(\d{1,3})[\s._-]/i,                   // Ep01, Ep.01 (with boundaries)
+      /[\s._-]Part[\s.]?(\d+)[\s._-]/i,                  // Part 1 (with boundaries)
+      /[\s._-]Episode[\s.]?(\d+)[\s._-]/i,               // Episode 1 (with boundaries)
     ];
 
     return episodePatterns.some(pattern => pattern.test(filename));
