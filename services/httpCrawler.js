@@ -4,6 +4,7 @@ const { URL } = require('url');
 const crypto = require('crypto');
 const { extractTitle, extractYear } = require('../utils/titleExtractor');
 const Prober = require('./prober');
+const LanguageDetector = require('./languageDetector');
 const db = require('./database');
 
 class HTTPCrawler {
@@ -39,6 +40,7 @@ class HTTPCrawler {
     this.foundImages = [];
     this.enableProbing = options.enableProbing || false;
     this.prober = this.enableProbing ? new Prober() : null;
+    this.languageDetector = new LanguageDetector();
   }
 
   /**
@@ -280,6 +282,13 @@ class HTTPCrawler {
           const cleanTitle = extractTitle(decodedFilename);
           const year = extractYear(decodedFilename);
 
+          // Detect language from filename and path
+          const languageDetection = this.languageDetector.detect({
+            filename: rawFilename,
+            path: new URL(link).pathname,
+            rawName: decodedFilename
+          });
+
           let videoData = {
             name: cleanTitle,
             rawName: rawFilename,
@@ -287,6 +296,11 @@ class HTTPCrawler {
             url: link,
             year: year,
             discoveredFrom: url,
+            languageCode: this.languageDetector.getLanguageCode(languageDetection),
+            languages: languageDetection.languages.length > 0
+              ? JSON.stringify(languageDetection.languages)
+              : null,
+            hasSubtitles: languageDetection.hasSubtitles,
           };
 
           // If probing is enabled, get detailed info

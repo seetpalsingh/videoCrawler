@@ -134,12 +134,16 @@ function createMySQLSchema(connection) {
       probe_method VARCHAR(50),
       bytes_downloaded INT DEFAULT 0,
       meets_criteria TINYINT(1),
+      language_code VARCHAR(10),
+      languages TEXT,
+      has_subtitles TINYINT(1) DEFAULT 0,
       status VARCHAR(20) DEFAULT 'pending',
       discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_domain (domain),
       INDEX idx_status (status),
       INDEX idx_discovered (discovered_at),
-      INDEX idx_source_url_hash (source_url_hash)
+      INDEX idx_source_url_hash (source_url_hash),
+      INDEX idx_language (language_code)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
     CREATE TABLE IF NOT EXISTS crawl_jobs (
@@ -207,6 +211,7 @@ function createSQLiteSchema() {
       domain TEXT,
       title TEXT,
       raw_name TEXT,
+      path TEXT,
       year TEXT,
       file_format TEXT,
       content_length INTEGER,
@@ -216,6 +221,9 @@ function createSQLiteSchema() {
       probe_method TEXT,
       bytes_downloaded INTEGER DEFAULT 0,
       meets_criteria INTEGER,
+      language_code TEXT,
+      languages TEXT,
+      has_subtitles INTEGER DEFAULT 0,
       status TEXT DEFAULT 'pending',
       discovered_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
@@ -231,8 +239,35 @@ function createSQLiteSchema() {
       completed_at DATETIME
     );
 
+    CREATE TABLE IF NOT EXISTS video_series (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      series_name TEXT NOT NULL,
+      series_slug TEXT UNIQUE,
+      total_episodes INTEGER DEFAULT 0,
+      total_seasons INTEGER DEFAULT 0,
+      discovered_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS video_episodes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      series_id INTEGER NOT NULL,
+      video_id INTEGER NOT NULL,
+      season_number INTEGER,
+      episode_number INTEGER,
+      episode_title TEXT,
+      detected_pattern TEXT,
+      FOREIGN KEY (series_id) REFERENCES video_series(id) ON DELETE CASCADE,
+      FOREIGN KEY (video_id) REFERENCES discovered_videos(id) ON DELETE CASCADE,
+      UNIQUE(series_id, season_number, episode_number)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_videos_domain ON discovered_videos(domain);
     CREATE INDEX IF NOT EXISTS idx_source_url_hash ON discovered_videos(source_url_hash);
+    CREATE INDEX IF NOT EXISTS idx_series_name ON video_series(series_name);
+    CREATE INDEX IF NOT EXISTS idx_series_slug ON video_series(series_slug);
+    CREATE INDEX IF NOT EXISTS idx_episodes_series ON video_episodes(series_id);
+    CREATE INDEX IF NOT EXISTS idx_episodes_season ON video_episodes(season_number);
+    CREATE INDEX IF NOT EXISTS idx_episodes_episode ON video_episodes(episode_number);
   `);
 }
 
@@ -268,13 +303,16 @@ function saveVideoMySQL(video) {
     const sql = `
       INSERT INTO discovered_videos
       (source_url, source_url_hash, file_url, file_url_hash, domain, title, raw_name, year, file_format, content_length, size_formatted,
-       duration_seconds, duration_human, probe_method, bytes_downloaded, meets_criteria)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       duration_seconds, duration_human, probe_method, bytes_downloaded, meets_criteria, language_code, languages, has_subtitles)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         title = VALUES(title),
         size_formatted = VALUES(size_formatted),
         duration_seconds = VALUES(duration_seconds),
-        duration_human = VALUES(duration_human)
+        duration_human = VALUES(duration_human),
+        language_code = VALUES(language_code),
+        languages = VALUES(languages),
+        has_subtitles = VALUES(has_subtitles)
     `;
 
     const values = [
@@ -294,6 +332,9 @@ function saveVideoMySQL(video) {
       video.probeMethod || null,
       video.bytesDownloaded || 0,
       video.meetsCriteria !== undefined ? (video.meetsCriteria ? 1 : 0) : null,
+      video.languageCode || null,
+      video.languages || null,
+      video.hasSubtitles !== undefined ? (video.hasSubtitles ? 1 : 0) : 0,
     ];
 
     db.query(sql, values, (err, result) => {
@@ -319,9 +360,9 @@ function saveVideoSQLite(video) {
 
   const stmt = db.prepare(`
     INSERT OR REPLACE INTO discovered_videos
-    (source_url, source_url_hash, file_url, file_url_hash, domain, title, raw_name, year, file_format, content_length, size_formatted,
-     duration_seconds, duration_human, probe_method, bytes_downloaded, meets_criteria)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (source_url, source_url_hash, file_url, file_url_hash, domain, title, raw_name, path, year, file_format, content_length, size_formatted,
+     duration_seconds, duration_human, probe_method, bytes_downloaded, meets_criteria, language_code, languages, has_subtitles)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const result = stmt.run(
@@ -332,6 +373,7 @@ function saveVideoSQLite(video) {
     new URL(video.url).hostname,
     video.name || '',
     video.rawName || '',
+    video.path || '',
     video.year || null,
     video.format || '',
     video.size || null,
@@ -340,7 +382,10 @@ function saveVideoSQLite(video) {
     video.durationHuman || null,
     video.probeMethod || null,
     video.bytesDownloaded || 0,
-    video.meetsCriteria !== undefined ? (video.meetsCriteria ? 1 : 0) : null
+    video.meetsCriteria !== undefined ? (video.meetsCriteria ? 1 : 0) : null,
+    video.languageCode || null,
+    video.languages || null,
+    video.hasSubtitles !== undefined ? (video.hasSubtitles ? 1 : 0) : 0
   );
   return result.lastInsertRowid;
 }
@@ -395,7 +440,8 @@ function getVideosMySQL(options = {}) {
         file_format as format, content_length as size,
         size_formatted as sizeFormatted, duration_seconds as duration,
         duration_human as durationHuman, probe_method as probeMethod,
-        meets_criteria as meetsCriteria, discovered_at as discoveredAt
+        meets_criteria as meetsCriteria, language_code as languageCode,
+        languages, has_subtitles as hasSubtitles, discovered_at as discoveredAt
       FROM discovered_videos ORDER BY discovered_at DESC LIMIT ? OFFSET ?
     `;
 
@@ -423,11 +469,55 @@ function getVideosSQLite(options = {}) {
       file_format as format, content_length as size,
       size_formatted as sizeFormatted, duration_seconds as duration,
       duration_human as durationHuman, probe_method as probeMethod,
-      meets_criteria as meetsCriteria, discovered_at as discoveredAt
+      meets_criteria as meetsCriteria, language_code as languageCode,
+      languages, has_subtitles as hasSubtitles, discovered_at as discoveredAt
     FROM discovered_videos ORDER BY discovered_at DESC LIMIT ? OFFSET ?
   `);
 
   return stmt.all(limit, offset);
+}
+
+/**
+ * Get total video count
+ */
+function getTotalVideoCount() {
+  if (!db) return 0;
+
+  try {
+    if (dbType === 'mysql') {
+      return getTotalVideoCountMySQL();
+    } else {
+      return getTotalVideoCountSQLite();
+    }
+  } catch (error) {
+    console.error('Error fetching video count:', error.message);
+    return 0;
+  }
+}
+
+/**
+ * Get total count from MySQL
+ */
+function getTotalVideoCountMySQL() {
+  return new Promise((resolve) => {
+    db.query('SELECT COUNT(*) as count FROM discovered_videos', (err, results) => {
+      if (err) {
+        console.error('MySQL count query error:', err.message);
+        resolve(0);
+      } else {
+        resolve(results[0].count);
+      }
+    });
+  });
+}
+
+/**
+ * Get total count from SQLite
+ */
+function getTotalVideoCountSQLite() {
+  const stmt = db.prepare('SELECT COUNT(*) as count FROM discovered_videos');
+  const result = stmt.get();
+  return result.count;
 }
 
 /**
@@ -629,15 +719,175 @@ function getCrawledPageHashesSQLite() {
   return new Set(results.map(row => row.source_url_hash));
 }
 
+/**
+ * Series-related functions
+ */
+
+/**
+ * Find series by name
+ */
+function findSeries(name) {
+  if (!db || dbType !== 'sqlite') return null;
+  try {
+    const stmt = db.prepare('SELECT * FROM video_series WHERE series_name = ?');
+    return stmt.get(name);
+  } catch (error) {
+    console.error('Error finding series:', error.message);
+    return null;
+  }
+}
+
+/**
+ * Create a new series
+ */
+function createSeries(data) {
+  if (!db || dbType !== 'sqlite') return null;
+  try {
+    const stmt = db.prepare(`
+      INSERT INTO video_series (series_name, series_slug)
+      VALUES (?, ?)
+      ON CONFLICT(series_slug) DO UPDATE SET series_name = excluded.series_name
+    `);
+    const result = stmt.run(data.series_name, data.series_slug);
+    return result.lastInsertRowid;
+  } catch (error) {
+    console.error('Error creating series:', error.message);
+    return null;
+  }
+}
+
+/**
+ * Create episode entry
+ */
+function createEpisode(data) {
+  if (!db || dbType !== 'sqlite') return null;
+  try {
+    const stmt = db.prepare(`
+      INSERT OR REPLACE INTO video_episodes
+      (series_id, video_id, season_number, episode_number, episode_title, detected_pattern)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    const result = stmt.run(
+      data.series_id,
+      data.video_id,
+      data.season_number,
+      data.episode_number,
+      data.episode_title,
+      data.detected_pattern
+    );
+    return result.lastInsertRowid;
+  } catch (error) {
+    console.error('Error creating episode:', error.message);
+    return null;
+  }
+}
+
+/**
+ * Update series episode/season counts
+ */
+function updateSeriesCounts(seriesId) {
+  if (!db || dbType !== 'sqlite') return false;
+  try {
+    const counts = db.prepare(`
+      SELECT
+        COUNT(DISTINCT season_number) as totalSeasons,
+        COUNT(*) as totalEpisodes
+      FROM video_episodes
+      WHERE series_id = ?
+    `).get(seriesId);
+
+    db.prepare(`
+      UPDATE video_series
+      SET total_seasons = ?, total_episodes = ?
+      WHERE id = ?
+    `).run(counts.totalSeasons, counts.totalEpisodes, seriesId);
+
+    return true;
+  } catch (error) {
+    console.error('Error updating series counts:', error.message);
+    return false;
+  }
+}
+
+/**
+ * Get all series
+ */
+function getAllSeries() {
+  if (!db || dbType !== 'sqlite') return [];
+  try {
+    const stmt = db.prepare(`
+      SELECT * FROM video_series
+      ORDER BY series_name ASC
+    `);
+    return stmt.all();
+  } catch (error) {
+    console.error('Error fetching series:', error.message);
+    return [];
+  }
+}
+
+/**
+ * Get series with episodes by slug
+ */
+function getSeriesWithEpisodes(slug) {
+  if (!db || dbType !== 'sqlite') return null;
+  try {
+    // Get series info
+    const series = db.prepare('SELECT * FROM video_series WHERE series_slug = ?').get(slug);
+    if (!series) return null;
+
+    // Get all episodes with video details
+    const episodes = db.prepare(`
+      SELECT
+        ve.*,
+        dv.raw_name as rawName,
+        dv.file_url as url,
+        dv.path,
+        dv.size_formatted as sizeFormatted,
+        dv.duration_seconds as duration,
+        dv.duration_human as durationHuman
+      FROM video_episodes ve
+      JOIN discovered_videos dv ON ve.video_id = dv.id
+      WHERE ve.series_id = ?
+      ORDER BY ve.season_number, ve.episode_number
+    `).all(series.id);
+
+    // Group by season
+    const seasons = {};
+    episodes.forEach(ep => {
+      if (!seasons[ep.season_number]) {
+        seasons[ep.season_number] = { number: ep.season_number, episodes: [] };
+      }
+      seasons[ep.season_number].episodes.push(ep);
+    });
+
+    return {
+      ...series,
+      seasons: Object.values(seasons)
+    };
+  } catch (error) {
+    console.error('Error fetching series with episodes:', error.message);
+    return null;
+  }
+}
+
 module.exports = {
   initDatabase,
   saveVideo,
   saveVideos,
   getVideos,
+  getTotalVideoCount,
   createCrawlJob,
   updateCrawlJob,
   addSource,
   getSources,
   getCrawlHistory,
   getCrawledPageHashes,
+  // Series functions
+  findSeries,
+  createSeries,
+  createEpisode,
+  updateSeriesCounts,
+  getAllSeries,
+  getSeriesWithEpisodes,
 };

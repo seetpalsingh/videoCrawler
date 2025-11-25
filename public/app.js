@@ -188,6 +188,7 @@ function displayResults(videos) {
   videos.forEach((video, index) => {
     const format = getFileExtension(video.rawName || video.name);
     const duration = video.durationHuman || '-';
+    const language = getLanguageDisplay(video);
     const row = document.createElement('tr');
 
     // Highlight if meets criteria
@@ -201,6 +202,7 @@ function displayResults(videos) {
             <td>${video.year || '-'}</td>
             <td>${video.sizeFormatted || '-'}</td>
             <td>${duration}</td>
+            <td>${language}</td>
             <td><span class="badge">${format}</span></td>
             <td><a href="${escapeHtml(video.url)}" class="btn-link" target="_blank">Open</a></td>
         `;
@@ -211,6 +213,7 @@ function displayResults(videos) {
 function addVideoToResults(video, index) {
   const format = getFileExtension(video.rawName || video.name);
   const duration = video.durationHuman || '-';
+  const language = getLanguageDisplay(video);
   const row = document.createElement('tr');
 
   // Highlight if meets criteria
@@ -224,6 +227,7 @@ function addVideoToResults(video, index) {
           <td>${video.year || '-'}</td>
           <td>${video.sizeFormatted || '-'}</td>
           <td>${duration}</td>
+          <td>${language}</td>
           <td><span class="badge">${format}</span></td>
           <td><a href="${escapeHtml(video.url)}" class="btn-link" target="_blank">Open</a></td>
       `;
@@ -263,6 +267,29 @@ function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text;
   return div.innerHTML;
+}
+
+function getLanguageDisplay(video) {
+  if (video.languages) {
+    try {
+      const langs = typeof video.languages === 'string' ? JSON.parse(video.languages) : video.languages;
+      if (langs && langs.length > 0) {
+        const langCodes = langs.map(l => l.code).join(', ').toUpperCase();
+        const subtitles = video.hasSubtitles ? ' +CC' : '';
+        return `<span class="badge">${langCodes}${subtitles}</span>`;
+      }
+    } catch (e) {
+      // If parsing fails, use languageCode if available
+      if (video.languageCode) {
+        const subtitles = video.hasSubtitles ? ' +CC' : '';
+        return `<span class="badge">${video.languageCode.toUpperCase()}${subtitles}</span>`;
+      }
+    }
+  } else if (video.languageCode) {
+    const subtitles = video.hasSubtitles ? ' +CC' : '';
+    return `<span class="badge">${video.languageCode.toUpperCase()}${subtitles}</span>`;
+  }
+  return '-';
 }
 
 // Health check

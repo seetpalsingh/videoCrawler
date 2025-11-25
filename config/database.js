@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('dotenv').config({ override: true });
 
 module.exports = {
   type: process.env.DB_TYPE || 'sqlite',

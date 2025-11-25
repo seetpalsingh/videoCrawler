@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Library - Video World</title>
+    <title>Findings - Video World</title>
     <link rel="stylesheet" href="components/header.css" />
     <style>
       * {
@@ -98,6 +98,29 @@
         border-radius: 4px;
         font-size: 11px;
       }
+      .video-poster .language-badge {
+        position: absolute;
+        bottom: 10px;
+        left: 10px;
+        background: rgba(59, 130, 246, 0.9);
+        color: #fff;
+        padding: 4px 8px;
+        border-radius: 4px;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+      }
+      .video-poster .subtitles-badge {
+        position: absolute;
+        bottom: 10px;
+        right: 10px;
+        background: rgba(34, 197, 94, 0.9);
+        color: #fff;
+        padding: 4px 8px;
+        border-radius: 4px;
+        font-size: 10px;
+        font-weight: 600;
+      }
       .video-info {
         padding: 15px;
       }
@@ -147,6 +170,45 @@
           transform: rotate(360deg);
         }
       }
+      .pagination {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 10px;
+        margin-top: 40px;
+        padding: 20px;
+      }
+      .pagination-info {
+        color: #888;
+        font-size: 14px;
+        margin-right: 20px;
+      }
+      .pagination-btn {
+        background: #1a1a1a;
+        color: #fff;
+        border: 1px solid #333;
+        padding: 10px 16px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+        transition: all 0.2s;
+      }
+      .pagination-btn:hover:not(:disabled) {
+        background: #e50914;
+        border-color: #e50914;
+      }
+      .pagination-btn:disabled {
+        opacity: 0.3;
+        cursor: not-allowed;
+      }
+      .pagination-btn.active {
+        background: #e50914;
+        border-color: #e50914;
+      }
+      .page-numbers {
+        display: flex;
+        gap: 5px;
+      }
     </style>
   </head>
   <body>
@@ -167,8 +229,9 @@
         </a>
       </div>
       <nav class="main-nav">
-        <a href="/" class="nav-link">Crawler</a>
-        <a href="/videos.html" class="nav-link active">Library</a>
+        <a href="index.html" class="nav-link">Crawler</a>
+        <a href="findings.html" class="nav-link active">Findings</a>
+        <a href="library.html" class="nav-link">Library</a>
       </nav>
     </header>
 
@@ -194,28 +257,121 @@
         <a href="/">Go to Crawler</a>
       </div>
       <div class="video-grid" id="videoGrid"></div>
+
+      <!-- Pagination -->
+      <div class="pagination" id="pagination" style="display: none">
+        <span class="pagination-info" id="paginationInfo"></span>
+        <button class="pagination-btn" id="prevBtn" onclick="goToPage(currentPage - 1)">Previous</button>
+        <div class="page-numbers" id="pageNumbers"></div>
+        <button class="pagination-btn" id="nextBtn" onclick="goToPage(currentPage + 1)">Next</button>
+      </div>
     </main>
 
     <script>
       const API_BASE_URL = 'http://localhost:3000';
+      const ITEMS_PER_PAGE = 50;
+      let currentPage = 1;
+      let totalCount = 0;
+      let totalPages = 0;
+      let allVideosForStats = [];
 
-      async function loadVideos() {
+      // Get page from URL parameter
+      function getPageFromURL() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const page = parseInt(urlParams.get('page')) || 1;
+        return page;
+      }
+
+      // Update URL with current page
+      function updateURL(page) {
+        const url = new URL(window.location);
+        url.searchParams.set('page', page);
+        window.history.pushState({}, '', url);
+      }
+
+      async function loadVideos(page = 1) {
         try {
-          const response = await fetch(`${API_BASE_URL}/api/videos`);
+          const offset = (page - 1) * ITEMS_PER_PAGE;
+          const response = await fetch(`${API_BASE_URL}/api/videos?limit=${ITEMS_PER_PAGE}&offset=${offset}`);
           const data = await response.json();
           document.getElementById('loading').style.display = 'none';
 
-          if (data.success && data.videos.length > 0) {
+          if (data.success && data.totalCount > 0) {
+            currentPage = page;
+            totalCount = data.totalCount;
+            totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE);
+
+            // Update URL with current page
+            updateURL(page);
+
+            // Load all videos for stats calculation (only once)
+            if (allVideosForStats.length === 0 && totalCount <= 500) {
+              const allResponse = await fetch(`${API_BASE_URL}/api/videos?limit=${totalCount}`);
+              const allData = await allResponse.json();
+              if (allData.success) {
+                allVideosForStats = allData.videos;
+              }
+            }
+
             document.getElementById('stats').style.display = 'flex';
-            document.getElementById('totalVideos').textContent = data.videos.length;
-            document.getElementById('totalSize').textContent = formatTotalSize(data.videos);
+            document.getElementById('totalVideos').textContent = totalCount;
+            document.getElementById('totalSize').textContent = formatTotalSize(allVideosForStats.length > 0 ? allVideosForStats : data.videos);
             displayVideos(data.videos);
+            updatePagination();
           } else {
             document.getElementById('emptyState').style.display = 'block';
           }
         } catch (error) {
           document.getElementById('loading').style.display = 'none';
           document.getElementById('emptyState').style.display = 'block';
+        }
+      }
+
+      function goToPage(page) {
+        if (page < 1 || page > totalPages) return;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        loadVideos(page);
+      }
+
+      function updatePagination() {
+        const paginationEl = document.getElementById('pagination');
+        const paginationInfo = document.getElementById('paginationInfo');
+        const prevBtn = document.getElementById('prevBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        const pageNumbers = document.getElementById('pageNumbers');
+
+        if (totalPages <= 1) {
+          paginationEl.style.display = 'none';
+          return;
+        }
+
+        paginationEl.style.display = 'flex';
+
+        // Update info text
+        const start = (currentPage - 1) * ITEMS_PER_PAGE + 1;
+        const end = Math.min(currentPage * ITEMS_PER_PAGE, totalCount);
+        paginationInfo.textContent = `Showing ${start}-${end} of ${totalCount}`;
+
+        // Update buttons
+        prevBtn.disabled = currentPage === 1;
+        nextBtn.disabled = currentPage === totalPages;
+
+        // Generate page numbers (show max 5 pages)
+        pageNumbers.innerHTML = '';
+        const maxPagesToShow = 5;
+        let startPage = Math.max(1, currentPage - Math.floor(maxPagesToShow / 2));
+        let endPage = Math.min(totalPages, startPage + maxPagesToShow - 1);
+
+        if (endPage - startPage < maxPagesToShow - 1) {
+          startPage = Math.max(1, endPage - maxPagesToShow + 1);
+        }
+
+        for (let i = startPage; i <= endPage; i++) {
+          const btn = document.createElement('button');
+          btn.className = 'pagination-btn' + (i === currentPage ? ' active' : '');
+          btn.textContent = i;
+          btn.onclick = () => goToPage(i);
+          pageNumbers.appendChild(btn);
         }
       }
 
@@ -227,11 +383,36 @@
           card.className = 'video-card';
           card.onclick = () => window.open(video.url, '_blank');
           const format = (video.rawName || video.name).split('.').pop().toUpperCase();
+
+          // Parse languages if available
+          let languageBadge = '';
+          if (video.languages) {
+            try {
+              const langs = typeof video.languages === 'string' ? JSON.parse(video.languages) : video.languages;
+              if (langs && langs.length > 0) {
+                const langCodes = langs.map(l => l.code).join(', ').toUpperCase();
+                languageBadge = `<span class="language-badge">${langCodes}</span>`;
+              }
+            } catch (e) {
+              // If parsing fails, use languageCode if available
+              if (video.languageCode) {
+                languageBadge = `<span class="language-badge">${video.languageCode.toUpperCase()}</span>`;
+              }
+            }
+          } else if (video.languageCode) {
+            languageBadge = `<span class="language-badge">${video.languageCode.toUpperCase()}</span>`;
+          }
+
+          // Subtitles badge
+          const subtitlesBadge = video.hasSubtitles ? '<span class="subtitles-badge">CC</span>' : '';
+
           card.innerHTML = `
                     <div class="video-poster">
                         <span class="icon">🎬</span>
                         ${video.year ? `<span class="year-badge">${video.year}</span>` : ''}
                         <span class="format-badge">${format}</span>
+                        ${languageBadge}
+                        ${subtitlesBadge}
                     </div>
                     <div class="video-info">
                         <div class="video-title">${video.name || 'Unknown'}</div>
@@ -248,7 +429,9 @@
         return gb >= 1 ? `${gb.toFixed(2)} GB` : `${(totalBytes / (1024 * 1024)).toFixed(2)} MB`;
       }
 
-      loadVideos();
+      // Initialize - load page from URL or default to page 1
+      const initialPage = getPageFromURL();
+      loadVideos(initialPage);
     </script>
   </body>
 </html>

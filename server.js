@@ -1,10 +1,11 @@
-require('dotenv').config();
+require('dotenv').config({ override: true });
 
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const FTPCrawler = require('./services/ftpCrawler');
 const HTTPCrawler = require('./services/httpCrawler');
+const SeriesParser = require('./services/seriesParser');
 const db = require('./services/database');
 
 const app = express();
@@ -66,6 +67,33 @@ app.post('/api/crawl', async (req, res) => {
         }));
         await db.saveVideos(videosWithFormat);
         console.log(`Saved ${videosWithFormat.length} videos to database`);
+
+        // Process videos for series detection
+        const seriesParser = new SeriesParser();
+        let seriesProcessed = 0;
+
+        // Get all saved videos to process for series
+        const allVideos = await db.getVideos({ limit: 1000, offset: 0 });
+
+        for (const video of videosWithFormat) {
+          try {
+            // Find the saved video with ID
+            const savedVideo = allVideos.find(v => v.url === video.url);
+
+            if (savedVideo) {
+              const seriesInfo = await seriesParser.processVideo(savedVideo);
+              if (seriesInfo) {
+                seriesProcessed++;
+              }
+            }
+          } catch (error) {
+            console.error('Error processing series for video:', error.message);
+          }
+        }
+
+        if (seriesProcessed > 0) {
+          console.log(`Processed ${seriesProcessed} episodes into series`);
+        }
       }
 
       // Update job status
@@ -197,18 +225,20 @@ app.get('/api/crawl/stream', async (req, res) => {
  */
 app.get('/api/videos', async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit) || 100;
+    const limit = parseInt(req.query.limit) || 500; // Increased default from 100 to 500
     const offset = parseInt(req.query.offset) || 0;
 
     if (dbEnabled) {
       const videos = await db.getVideos({ limit, offset });
-      res.json({ success: true, videos, source: 'database' });
+      const totalCount = await db.getTotalVideoCount();
+      res.json({ success: true, videos, totalCount, source: 'database' });
     } else {
       // Fallback to in-memory
       const allVideos = crawlHistory.flatMap((h) => h.videos || []);
       res.json({
         success: true,
         videos: allVideos.slice(offset, offset + limit),
+        totalCount: allVideos.length,
         source: 'memory',
       });
     }
@@ -269,6 +299,44 @@ app.get('/api/sources', (req, res) => {
     } else {
       res.json({ success: true, sources: [], message: 'Database not available' });
     }
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/library/series
+ * Get all TV series
+ */
+app.get('/api/library/series', (req, res) => {
+  try {
+    if (dbEnabled) {
+      const series = db.getAllSeries();
+      res.json({ success: true, series });
+    } else {
+      res.json({ success: true, series: [], message: 'Database not available' });
+    }
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/library/series/:slug
+ * Get series details with episodes grouped by season
+ */
+app.get('/api/library/series/:slug', (req, res) => {
+  try {
+    if (!dbEnabled) {
+      return res.status(503).json({ success: false, error: 'Database not available' });
+    }
+
+    const series = db.getSeriesWithEpisodes(req.params.slug);
+    if (!series) {
+      return res.status(404).json({ success: false, error: 'Series not found' });
+    }
+
+    res.json({ success: true, series });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
