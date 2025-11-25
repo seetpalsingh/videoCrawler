@@ -41,6 +41,10 @@ class HTTPCrawler {
     this.enableProbing = options.enableProbing || false;
     this.prober = this.enableProbing ? new Prober() : null;
     this.languageDetector = new LanguageDetector();
+    this.startTime = null;
+    this.lastCheckTime = null;
+    this.checkInterval = 10 * 60 * 1000; // 10 minutes in milliseconds
+    this.pauseRequested = false;
   }
 
   /**
@@ -48,6 +52,34 @@ class HTTPCrawler {
    */
   getUrlHash(url) {
     return crypto.createHash('sha256').update(url).digest('hex');
+  }
+
+  /**
+   * Check if it's time to prompt user to continue
+   */
+  async checkTimeInterval(callbacks = {}) {
+    const currentTime = Date.now();
+    const elapsedSinceStart = currentTime - this.startTime;
+    const elapsedSinceLastCheck = this.lastCheckTime ? currentTime - this.lastCheckTime : 0;
+
+    // Check every 10 minutes
+    if (elapsedSinceLastCheck >= this.checkInterval || (this.lastCheckTime === null && elapsedSinceStart >= this.checkInterval)) {
+      this.lastCheckTime = currentTime;
+
+      const minutesElapsed = Math.floor(elapsedSinceStart / 60000);
+      console.log(`\n⏰ ${minutesElapsed} minutes elapsed. Pausing for user confirmation...`);
+
+      // Send prompt event via callback (for web UI)
+      if (callbacks.onTimePrompt) {
+        const shouldContinue = await callbacks.onTimePrompt(minutesElapsed);
+        if (!shouldContinue) {
+          this.pauseRequested = true;
+          console.log('User requested to stop crawling.');
+        } else {
+          console.log('Continuing crawl...');
+        }
+      }
+    }
   }
 
   /**
@@ -236,6 +268,15 @@ class HTTPCrawler {
    * Recursively crawl pages
    */
   async crawlPage(url, baseDomain, basePath, currentDepth, maxDepth, pagesScanned, callbacks = {}) {
+    // Check if user requested pause
+    if (this.pauseRequested) {
+      console.log('Crawl paused by user request.');
+      return;
+    }
+
+    // Check time interval for continuation prompt
+    await this.checkTimeInterval(callbacks);
+
     // Check limits (if maxDepth is 0 or negative, crawl unlimited)
     if (maxDepth > 0 && (currentDepth > maxDepth || pagesScanned.count >= maxDepth)) {
       return;
@@ -386,6 +427,9 @@ class HTTPCrawler {
       // Reset state
       this.visitedUrls.clear();
       this.foundVideos = [];
+      this.startTime = Date.now();
+      this.lastCheckTime = null;
+      this.pauseRequested = false;
 
       const urlObj = new URL(httpUrl);
       const baseDomain = urlObj.hostname;

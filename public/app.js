@@ -17,9 +17,16 @@ const videosFoundEl = document.getElementById('videosFound');
 
 const enableProbingInput = document.getElementById('enableProbing');
 
+// Modal elements
+const continueModal = document.getElementById('continueModal');
+const elapsedTimeEl = document.getElementById('elapsedTime');
+const btnContinue = document.getElementById('btnContinue');
+const btnStop = document.getElementById('btnStop');
+
 // Track active SSE connection
 let activeEventSource = null;
 let videosFoundCount = 0;
+let currentCrawlerId = null;
 
 crawlForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -96,6 +103,13 @@ async function startCrawl(url, maxPages, enableProbing = false) {
         videosFoundEl.textContent = videosFoundCount;
         addVideoToResults(video, videosFoundCount);
       }
+    });
+
+    // Handle time_prompt events
+    activeEventSource.addEventListener('time_prompt', (event) => {
+      const data = JSON.parse(event.data);
+      currentCrawlerId = data.crawlerId;
+      showContinueModal(data.minutesElapsed);
     });
 
     // Handle complete event
@@ -291,6 +305,70 @@ function getLanguageDisplay(video) {
   }
   return '-';
 }
+
+// Modal functions
+function showContinueModal(minutesElapsed) {
+  elapsedTimeEl.textContent = minutesElapsed;
+  continueModal.classList.remove('hidden');
+  toast.warning(`⏰ Crawling paused after ${minutesElapsed} minutes`, 5000);
+}
+
+function hideContinueModal() {
+  continueModal.classList.add('hidden');
+  currentCrawlerId = null;
+}
+
+async function respondToCrawler(shouldContinue) {
+  if (!currentCrawlerId) {
+    console.error('No active crawler ID');
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/crawl/respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        crawlerId: currentCrawlerId,
+        continue: shouldContinue
+      })
+    });
+
+    const result = await response.json();
+
+    if (result.success) {
+      hideContinueModal();
+      if (shouldContinue) {
+        toast.success('Crawl continued', 2000);
+        showStatus('info', 'Crawl resumed...');
+      } else {
+        toast.info('Crawl stopped', 2000);
+        showStatus('warning', 'Crawl stopped by user');
+        if (activeEventSource) {
+          activeEventSource.close();
+          activeEventSource = null;
+        }
+        setLoading(false);
+        crawlBtn.textContent = 'Crawl';
+        crawlBtn.classList.remove('btn-stop');
+      }
+    } else {
+      toast.error('Failed to respond to crawler', 3000);
+    }
+  } catch (error) {
+    console.error('Error responding to crawler:', error);
+    toast.error('Failed to respond to crawler', 3000);
+  }
+}
+
+// Modal button handlers
+btnContinue.addEventListener('click', () => {
+  respondToCrawler(true);
+});
+
+btnStop.addEventListener('click', () => {
+  respondToCrawler(false);
+});
 
 // Health check
 fetch(`${API_BASE_URL}/api/health`)

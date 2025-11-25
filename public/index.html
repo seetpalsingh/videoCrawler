@@ -89,6 +89,19 @@
       </main>
     </div>
 
+    <!-- Time Interval Prompt Modal -->
+    <div id="continueModal" class="modal hidden">
+      <div class="modal-content">
+        <h2>⏰ Continue Crawling?</h2>
+        <p id="modalMessage">Crawling has been running for <strong id="elapsedTime">10</strong> minutes.</p>
+        <p>Do you want to continue?</p>
+        <div class="modal-buttons">
+          <button id="btnContinue" class="btn-primary">Yes, Continue</button>
+          <button id="btnStop" class="btn-secondary">No, Stop</button>
+        </div>
+      </div>
+    </div>
+
     <script src="toast.js"></script>
     <script src="app.js"></script>
   </body>

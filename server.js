@@ -20,6 +20,9 @@ app.use(express.static('public'));
 let crawlHistory = [];
 let dbEnabled = false;
 
+// Track active crawlers for time prompt responses
+const activeCrawlers = new Map();
+
 /**
  * POST /api/crawl
  * Crawl a URL (FTP or HTTP) for video files
@@ -180,8 +183,34 @@ app.get('/api/crawl/stream', async (req, res) => {
       sendEvent('video_found', video);
     };
 
+    // Generate unique crawler ID for this session
+    const crawlerId = `crawl_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+    // Callback for time interval prompt
+    const onTimePrompt = async (minutesElapsed) => {
+      return new Promise((resolve) => {
+        // Send prompt event to client
+        sendEvent('time_prompt', { minutesElapsed, crawlerId });
+
+        // Store resolver for when client responds via API
+        activeCrawlers.set(crawlerId, { resolve });
+
+        // Auto-continue after 5 minutes if no response (safety timeout)
+        setTimeout(() => {
+          if (activeCrawlers.has(crawlerId)) {
+            console.log('No response to time prompt, auto-continuing...');
+            activeCrawlers.delete(crawlerId);
+            resolve(true);
+          }
+        }, 5 * 60 * 1000);
+      });
+    };
+
     // Start crawling with callbacks
-    const result = await crawler.crawl(urlTrimmed, maxPagesInt, { onProgress, onVideoFound });
+    const result = await crawler.crawl(urlTrimmed, maxPagesInt, { onProgress, onVideoFound, onTimePrompt });
+
+    // Clean up crawler from active list
+    activeCrawlers.delete(crawlerId);
 
     if (result.success) {
       // Save videos to database
@@ -259,6 +288,35 @@ app.get('/api/history', async (req, res) => {
     } else {
       res.json({ success: true, history: crawlHistory, source: 'memory' });
     }
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/crawl/respond
+ * Respond to time interval prompt
+ */
+app.post('/api/crawl/respond', (req, res) => {
+  try {
+    const { crawlerId, continue: shouldContinue } = req.body;
+
+    if (!crawlerId) {
+      return res.status(400).json({ success: false, error: 'crawlerId is required' });
+    }
+
+    const crawler = activeCrawlers.get(crawlerId);
+    if (!crawler) {
+      return res.status(404).json({ success: false, error: 'Crawler not found or already finished' });
+    }
+
+    // Resolve the promise with user's decision
+    crawler.resolve({ continue: shouldContinue === true });
+
+    // Clean up
+    activeCrawlers.delete(crawlerId);
+
+    res.json({ success: true });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
