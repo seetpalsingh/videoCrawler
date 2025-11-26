@@ -7,7 +7,34 @@ let currentSeriesSlug = null;
 document.addEventListener('DOMContentLoaded', () => {
   loadAllSeries();
   setupSearchListener();
+  setupUrlNavigation();
 });
+
+// Setup URL-based navigation
+function setupUrlNavigation() {
+  // Handle browser back/forward buttons
+  window.addEventListener('popstate', () => {
+    const params = new URLSearchParams(window.location.search);
+    const seriesSlug = params.get('series');
+
+    if (seriesSlug) {
+      loadSeriesDetails(seriesSlug, false); // Don't push to history again
+    } else {
+      showEmptyState();
+    }
+  });
+
+  // Load series from URL on initial page load
+  const urlParams = new URLSearchParams(window.location.search);
+  const seriesFromUrl = urlParams.get('series');
+
+  if (seriesFromUrl) {
+    // Wait for series list to load first, then load the specific series
+    setTimeout(() => {
+      loadSeriesDetails(seriesFromUrl, false);
+    }, 100);
+  }
+}
 
 // Load all series from API
 async function loadAllSeries() {
@@ -63,8 +90,15 @@ function renderSeriesList(series) {
 }
 
 // Load series details with episodes
-async function loadSeriesDetails(slug) {
+async function loadSeriesDetails(slug, updateUrl = true) {
   currentSeriesSlug = slug;
+
+  // Update URL in address bar
+  if (updateUrl) {
+    const newUrl = new URL(window.location);
+    newUrl.searchParams.set('series', slug);
+    window.history.pushState({ series: slug }, '', newUrl);
+  }
 
   // Update active state in sidebar
   document.querySelectorAll('.series-item').forEach((item) => {
@@ -193,6 +227,22 @@ function setupSearchListener() {
 function updateSeriesCount(count) {
   const seriesCount = document.getElementById('seriesCount');
   seriesCount.textContent = count;
+}
+
+// Show empty state (no series selected)
+function showEmptyState() {
+  const emptyState = document.getElementById('emptyState');
+  const seriesDetails = document.getElementById('seriesDetails');
+
+  emptyState.style.display = 'flex';
+  seriesDetails.style.display = 'none';
+
+  // Clear active state in sidebar
+  document.querySelectorAll('.series-item').forEach((item) => {
+    item.classList.remove('active');
+  });
+
+  currentSeriesSlug = null;
 }
 
 // Show error message
