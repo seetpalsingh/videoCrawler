@@ -297,6 +297,9 @@
           document.getElementById('loading').style.display = 'none';
 
           if (data.success && data.totalCount > 0) {
+
+            console.log(data);
+            
             currentPage = page;
             totalCount = data.totalCount;
             totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE);

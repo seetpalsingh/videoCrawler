@@ -27,14 +27,40 @@ const btnStop = document.getElementById('btnStop');
 let activeEventSource = null;
 let videosFoundCount = 0;
 let currentCrawlerId = null;
+let activeCrawlId = null; // For stopping crawls
+
+// Stop crawling when navigating away or closing page
+window.addEventListener('beforeunload', () => {
+  if (activeCrawlId && activeEventSource) {
+    // Send stop request synchronously using sendBeacon (works during page unload)
+    const blob = new Blob([JSON.stringify({ crawlerId: activeCrawlId })], { type: 'application/json' });
+    navigator.sendBeacon(`${API_BASE_URL}/api/crawl/stop`, blob);
+    console.log('Stop request sent on page unload');
+  }
+});
 
 crawlForm.addEventListener('submit', async (e) => {
   e.preventDefault();
 
   // If crawling, stop it
   if (activeEventSource) {
+    // Send stop request to server
+    if (activeCrawlId) {
+      try {
+        await fetch(`${API_BASE_URL}/api/crawl/stop`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ crawlerId: activeCrawlId })
+        });
+        console.log('Stop request sent to server');
+      } catch (error) {
+        console.error('Error sending stop request:', error);
+      }
+    }
+
     activeEventSource.close();
     activeEventSource = null;
+    activeCrawlId = null;
     setLoading(false);
     crawlBtn.textContent = 'Crawl';
     crawlBtn.classList.remove('btn-stop');
@@ -86,6 +112,13 @@ async function startCrawl(url, maxPages, enableProbing = false) {
     const eventSourceUrl = `${API_BASE_URL}/api/crawl/stream?url=${encodeURIComponent(url)}&maxPages=${maxPages}&enableProbing=${enableProbing}`;
     activeEventSource = new EventSource(eventSourceUrl);
 
+    // Handle crawl_started event to get crawlerId
+    activeEventSource.addEventListener('crawl_started', (event) => {
+      const data = JSON.parse(event.data);
+      activeCrawlId = data.crawlerId;
+      console.log('Crawl started with ID:', activeCrawlId);
+    });
+
     // Handle progress events
     activeEventSource.addEventListener('progress', (event) => {
       const data = JSON.parse(event.data);
@@ -118,6 +151,7 @@ async function startCrawl(url, maxPages, enableProbing = false) {
       setLoading(false);
       activeEventSource.close();
       activeEventSource = null;
+      activeCrawlId = null;
 
       // Reset button
       crawlBtn.textContent = 'Crawl';
@@ -153,6 +187,7 @@ async function startCrawl(url, maxPages, enableProbing = false) {
       setLoading(false);
       activeEventSource.close();
       activeEventSource = null;
+      activeCrawlId = null;
 
       // Reset button
       crawlBtn.textContent = 'Crawl';
@@ -170,6 +205,7 @@ async function startCrawl(url, maxPages, enableProbing = false) {
         activeEventSource.close();
         activeEventSource = null;
       }
+      activeCrawlId = null;
 
       // Reset button
       crawlBtn.textContent = 'Crawl';

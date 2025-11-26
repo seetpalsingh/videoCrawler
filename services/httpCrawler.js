@@ -269,6 +269,13 @@ class HTTPCrawler {
    * Recursively crawl pages
    */
   async crawlPage(url, baseDomain, basePath, currentDepth, maxDepth, pagesScanned, callbacks = {}) {
+    // Check if user requested stop from UI
+    if (callbacks.checkStopRequested && callbacks.checkStopRequested()) {
+      console.log('Crawl stopped by user request from UI.');
+      this.pauseRequested = true;
+      return;
+    }
+
     // Check if user requested pause
     if (this.pauseRequested) {
       console.log('Crawl paused by user request.');

@@ -179,12 +179,55 @@ app.get('/api/crawl/stream', async (req, res) => {
     };
 
     // Callback for video found
-    const onVideoFound = (video) => {
+    const onVideoFound = async (video) => {
       sendEvent('video_found', video);
+
+      // Save to database immediately
+      if (dbEnabled) {
+        const videoWithFormat = {
+          ...video,
+          format: video.rawName ? video.rawName.split('.').pop().toUpperCase() : '',
+        };
+        await db.saveVideos([videoWithFormat]);
+
+        // Process series detection in real-time
+        try {
+          const seriesParser = new SeriesParser();
+          const allVideos = await db.getVideos({ limit: 1000, offset: 0 });
+          const savedVideo = allVideos.find(v => v.url === video.url);
+          if (savedVideo) {
+            await seriesParser.processVideo(savedVideo);
+          }
+        } catch (error) {
+          console.error('Error processing series for video:', error.message);
+        }
+      }
     };
 
     // Generate unique crawler ID for this session
     const crawlerId = `crawl_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+    // Initialize crawler entry in active crawlers map
+    activeCrawlers.set(crawlerId, { stopRequested: false });
+
+    // Detect client disconnection and stop crawling
+    req.on('close', () => {
+      console.log(`Client disconnected for crawler: ${crawlerId}`);
+      const crawler = activeCrawlers.get(crawlerId);
+      if (crawler) {
+        crawler.stopRequested = true;
+        console.log('Setting stop flag due to client disconnection');
+      }
+    });
+
+    // Send crawlerId to client so it can request stop
+    sendEvent('crawl_started', { crawlerId });
+
+    // Callback to check if stop was requested
+    const checkStopRequested = () => {
+      const crawler = activeCrawlers.get(crawlerId);
+      return crawler ? crawler.stopRequested : false;
+    };
 
     // Callback for time interval prompt
     const onTimePrompt = async (minutesElapsed) => {
@@ -192,8 +235,10 @@ app.get('/api/crawl/stream', async (req, res) => {
         // Send prompt event to client
         sendEvent('time_prompt', { minutesElapsed, crawlerId });
 
-        // Store resolver for when client responds via API
-        activeCrawlers.set(crawlerId, { resolve });
+        // Update crawler entry with resolver
+        const crawler = activeCrawlers.get(crawlerId) || {};
+        crawler.resolve = resolve;
+        activeCrawlers.set(crawlerId, crawler);
 
         // Auto-continue after 5 minutes if no response (safety timeout)
         setTimeout(() => {
@@ -207,21 +252,14 @@ app.get('/api/crawl/stream', async (req, res) => {
     };
 
     // Start crawling with callbacks
-    const result = await crawler.crawl(urlTrimmed, maxPagesInt, { onProgress, onVideoFound, onTimePrompt });
+    const result = await crawler.crawl(urlTrimmed, maxPagesInt, { onProgress, onVideoFound, onTimePrompt, checkStopRequested });
 
     // Clean up crawler from active list
     activeCrawlers.delete(crawlerId);
 
     if (result.success) {
-      // Save videos to database
-      if (dbEnabled && result.videos.length > 0) {
-        const videosWithFormat = result.videos.map((v) => ({
-          ...v,
-          format: v.rawName ? v.rawName.split('.').pop().toUpperCase() : '',
-        }));
-        await db.saveVideos(videosWithFormat);
-        console.log(`Saved ${videosWithFormat.length} videos to database`);
-      }
+      // Videos are already saved in real-time via onVideoFound callback
+      // No need for batch save here
 
       // Update job status
       await db.updateCrawlJob(jobId, {
@@ -315,6 +353,31 @@ app.post('/api/crawl/respond', (req, res) => {
 
     // Clean up
     activeCrawlers.delete(crawlerId);
+
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/crawl/stop
+ * Stop an active crawl
+ */
+app.post('/api/crawl/stop', (req, res) => {
+  try {
+    const { crawlerId } = req.body;
+
+    if (!crawlerId) {
+      return res.status(400).json({ success: false, error: 'crawlerId is required' });
+    }
+
+    const crawler = activeCrawlers.get(crawlerId);
+    if (crawler) {
+      // Set stop flag
+      crawler.stopRequested = true;
+      console.log(`Stop requested for crawler: ${crawlerId}`);
+    }
 
     res.json({ success: true });
   } catch (error) {
