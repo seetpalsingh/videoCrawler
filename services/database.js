@@ -185,6 +185,33 @@ function createMySQLSchema(connection) {
       INDEX idx_host (host),
       INDEX idx_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+    CREATE TABLE IF NOT EXISTS video_series (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      series_name VARCHAR(500) NOT NULL,
+      series_slug VARCHAR(500) UNIQUE,
+      total_episodes INT DEFAULT 0,
+      total_seasons INT DEFAULT 0,
+      discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_series_name (series_name(255)),
+      INDEX idx_series_slug (series_slug(255))
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+    CREATE TABLE IF NOT EXISTS video_episodes (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      series_id INT NOT NULL,
+      video_id INT NOT NULL,
+      season_number INT,
+      episode_number INT,
+      episode_title VARCHAR(500),
+      detected_pattern VARCHAR(100),
+      FOREIGN KEY (series_id) REFERENCES video_series(id) ON DELETE CASCADE,
+      FOREIGN KEY (video_id) REFERENCES discovered_videos(id) ON DELETE CASCADE,
+      UNIQUE KEY unique_episode (series_id, season_number, episode_number),
+      INDEX idx_episodes_series (series_id),
+      INDEX idx_episodes_season (season_number),
+      INDEX idx_episodes_episode (episode_number)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `;
 
   const statements = schema.split(';').filter((s) => s.trim());
@@ -766,118 +793,336 @@ function getCrawledPageHashesSQLite() {
 /**
  * Find series by name
  */
-function findSeries(name) {
-  if (!db || dbType !== 'sqlite') return null;
+async function findSeries(name) {
+  if (!db) return null;
   try {
-    const stmt = db.prepare('SELECT * FROM video_series WHERE series_name = ?');
-    return stmt.get(name);
+    if (dbType === 'mysql') {
+      return await findSeriesMySQL(name);
+    } else {
+      return findSeriesSQLite(name);
+    }
   } catch (error) {
     console.error('Error finding series:', error.message);
     return null;
   }
 }
 
+function findSeriesMySQL(name) {
+  return new Promise((resolve, reject) => {
+    db.query('SELECT * FROM video_series WHERE series_name = ?', [name], (err, results) => {
+      if (err) {
+        console.error('MySQL find series error:', err.message);
+        reject(err);
+      } else {
+        resolve(results.length > 0 ? results[0] : null);
+      }
+    });
+  });
+}
+
+function findSeriesSQLite(name) {
+  const stmt = db.prepare('SELECT * FROM video_series WHERE series_name = ?');
+  return stmt.get(name);
+}
+
 /**
  * Create a new series
  */
-function createSeries(data) {
-  if (!db || dbType !== 'sqlite') return null;
+async function createSeries(data) {
+  if (!db) return null;
   try {
-    const stmt = db.prepare(`
-      INSERT INTO video_series (series_name, series_slug)
-      VALUES (?, ?)
-      ON CONFLICT(series_slug) DO UPDATE SET series_name = excluded.series_name
-    `);
-    const result = stmt.run(data.series_name, data.series_slug);
-    return result.lastInsertRowid;
+    if (dbType === 'mysql') {
+      return await createSeriesMySQL(data);
+    } else {
+      return createSeriesSQLite(data);
+    }
   } catch (error) {
     console.error('Error creating series:', error.message);
     return null;
   }
 }
 
+function createSeriesMySQL(data) {
+  return new Promise((resolve, reject) => {
+    const sql = `
+      INSERT INTO video_series (series_name, series_slug)
+      VALUES (?, ?)
+      ON DUPLICATE KEY UPDATE series_name = VALUES(series_name)
+    `;
+    db.query(sql, [data.series_name, data.series_slug], (err, result) => {
+      if (err) {
+        console.error('MySQL create series error:', err.message);
+        reject(err);
+      } else {
+        resolve(result.insertId);
+      }
+    });
+  });
+}
+
+function createSeriesSQLite(data) {
+  const stmt = db.prepare(`
+    INSERT INTO video_series (series_name, series_slug)
+    VALUES (?, ?)
+    ON CONFLICT(series_slug) DO UPDATE SET series_name = excluded.series_name
+  `);
+  const result = stmt.run(data.series_name, data.series_slug);
+  return result.lastInsertRowid;
+}
+
 /**
  * Create episode entry
  */
-function createEpisode(data) {
-  if (!db || dbType !== 'sqlite') return null;
+async function createEpisode(data) {
+  if (!db) return null;
   try {
-    const stmt = db.prepare(`
-      INSERT OR REPLACE INTO video_episodes
-      (series_id, video_id, season_number, episode_number, episode_title, detected_pattern)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `);
-    const result = stmt.run(
-      data.series_id,
-      data.video_id,
-      data.season_number,
-      data.episode_number,
-      data.episode_title,
-      data.detected_pattern
-    );
-    return result.lastInsertRowid;
+    if (dbType === 'mysql') {
+      return await createEpisodeMySQL(data);
+    } else {
+      return createEpisodeSQLite(data);
+    }
   } catch (error) {
     console.error('Error creating episode:', error.message);
     return null;
   }
 }
 
+function createEpisodeMySQL(data) {
+  return new Promise((resolve, reject) => {
+    const sql = `
+      INSERT INTO video_episodes
+      (series_id, video_id, season_number, episode_number, episode_title, detected_pattern)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        episode_title = VALUES(episode_title),
+        detected_pattern = VALUES(detected_pattern)
+    `;
+    db.query(
+      sql,
+      [
+        data.series_id,
+        data.video_id,
+        data.season_number,
+        data.episode_number,
+        data.episode_title,
+        data.detected_pattern,
+      ],
+      (err, result) => {
+        if (err) {
+          console.error('MySQL create episode error:', err.message);
+          reject(err);
+        } else {
+          resolve(result.insertId);
+        }
+      }
+    );
+  });
+}
+
+function createEpisodeSQLite(data) {
+  const stmt = db.prepare(`
+    INSERT OR REPLACE INTO video_episodes
+    (series_id, video_id, season_number, episode_number, episode_title, detected_pattern)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const result = stmt.run(
+    data.series_id,
+    data.video_id,
+    data.season_number,
+    data.episode_number,
+    data.episode_title,
+    data.detected_pattern
+  );
+  return result.lastInsertRowid;
+}
+
 /**
  * Update series episode/season counts
  */
-function updateSeriesCounts(seriesId) {
-  if (!db || dbType !== 'sqlite') return false;
+async function updateSeriesCounts(seriesId) {
+  if (!db) return false;
   try {
-    const counts = db.prepare(`
-      SELECT
-        COUNT(DISTINCT season_number) as totalSeasons,
-        COUNT(*) as totalEpisodes
-      FROM video_episodes
-      WHERE series_id = ?
-    `).get(seriesId);
-
-    db.prepare(`
-      UPDATE video_series
-      SET total_seasons = ?, total_episodes = ?
-      WHERE id = ?
-    `).run(counts.totalSeasons, counts.totalEpisodes, seriesId);
-
-    return true;
+    if (dbType === 'mysql') {
+      return await updateSeriesCountsMySQL(seriesId);
+    } else {
+      return updateSeriesCountsSQLite(seriesId);
+    }
   } catch (error) {
     console.error('Error updating series counts:', error.message);
     return false;
   }
 }
 
+function updateSeriesCountsMySQL(seriesId) {
+  return new Promise((resolve, reject) => {
+    const countSql = `
+      SELECT
+        COUNT(DISTINCT season_number) as totalSeasons,
+        COUNT(*) as totalEpisodes
+      FROM video_episodes
+      WHERE series_id = ?
+    `;
+    db.query(countSql, [seriesId], (err, results) => {
+      if (err) {
+        console.error('MySQL count error:', err.message);
+        reject(err);
+        return;
+      }
+
+      const counts = results[0];
+      const updateSql = `
+        UPDATE video_series
+        SET total_seasons = ?, total_episodes = ?
+        WHERE id = ?
+      `;
+      db.query(updateSql, [counts.totalSeasons, counts.totalEpisodes, seriesId], (err) => {
+        if (err) {
+          console.error('MySQL update counts error:', err.message);
+          reject(err);
+        } else {
+          resolve(true);
+        }
+      });
+    });
+  });
+}
+
+function updateSeriesCountsSQLite(seriesId) {
+  const counts = db.prepare(`
+    SELECT
+      COUNT(DISTINCT season_number) as totalSeasons,
+      COUNT(*) as totalEpisodes
+    FROM video_episodes
+    WHERE series_id = ?
+  `).get(seriesId);
+
+  db.prepare(`
+    UPDATE video_series
+    SET total_seasons = ?, total_episodes = ?
+    WHERE id = ?
+  `).run(counts.totalSeasons, counts.totalEpisodes, seriesId);
+
+  return true;
+}
+
 /**
  * Get all series
  */
-function getAllSeries() {
-  if (!db || dbType !== 'sqlite') return [];
+async function getAllSeries() {
+  if (!db) return [];
   try {
-    const stmt = db.prepare(`
-      SELECT * FROM video_series
-      ORDER BY series_name ASC
-    `);
-    return stmt.all();
+    if (dbType === 'mysql') {
+      return await getAllSeriesMySQL();
+    } else {
+      return getAllSeriesSQLite();
+    }
   } catch (error) {
     console.error('Error fetching series:', error.message);
     return [];
   }
 }
 
+function getAllSeriesMySQL() {
+  return new Promise((resolve, reject) => {
+    db.query('SELECT * FROM video_series ORDER BY series_name ASC', (err, results) => {
+      if (err) {
+        console.error('MySQL get all series error:', err.message);
+        reject(err);
+      } else {
+        resolve(results);
+      }
+    });
+  });
+}
+
+function getAllSeriesSQLite() {
+  const stmt = db.prepare('SELECT * FROM video_series ORDER BY series_name ASC');
+  return stmt.all();
+}
+
 /**
  * Get series with episodes by slug
  */
-function getSeriesWithEpisodes(slug) {
-  if (!db || dbType !== 'sqlite') return null;
+async function getSeriesWithEpisodes(slug) {
+  if (!db) return null;
   try {
-    // Get series info
-    const series = db.prepare('SELECT * FROM video_series WHERE series_slug = ?').get(slug);
-    if (!series) return null;
+    if (dbType === 'mysql') {
+      return await getSeriesWithEpisodesMySQL(slug);
+    } else {
+      return getSeriesWithEpisodesSQLite(slug);
+    }
+  } catch (error) {
+    console.error('Error fetching series with episodes:', error.message);
+    return null;
+  }
+}
 
-    // Get all episodes with video details
-    const episodes = db.prepare(`
+function getSeriesWithEpisodesMySQL(slug) {
+  return new Promise((resolve, reject) => {
+    // Get series info
+    db.query('SELECT * FROM video_series WHERE series_slug = ?', [slug], (err, results) => {
+      if (err) {
+        console.error('MySQL get series error:', err.message);
+        reject(err);
+        return;
+      }
+
+      if (results.length === 0) {
+        resolve(null);
+        return;
+      }
+
+      const series = results[0];
+
+      // Get all episodes with video details
+      const episodesSql = `
+        SELECT
+          ve.*,
+          dv.raw_name as rawName,
+          dv.file_url as url,
+          dv.size_formatted as sizeFormatted,
+          dv.duration_seconds as duration,
+          dv.duration_human as durationHuman
+        FROM video_episodes ve
+        JOIN discovered_videos dv ON ve.video_id = dv.id
+        WHERE ve.series_id = ?
+        ORDER BY ve.season_number, ve.episode_number
+      `;
+
+      db.query(episodesSql, [series.id], (err, episodes) => {
+        if (err) {
+          console.error('MySQL get episodes error:', err.message);
+          reject(err);
+          return;
+        }
+
+        // Group by season
+        const seasons = {};
+        episodes.forEach((ep) => {
+          if (!seasons[ep.season_number]) {
+            seasons[ep.season_number] = { number: ep.season_number, episodes: [] };
+          }
+          seasons[ep.season_number].episodes.push(ep);
+        });
+
+        resolve({
+          ...series,
+          seasons: Object.values(seasons),
+        });
+      });
+    });
+  });
+}
+
+function getSeriesWithEpisodesSQLite(slug) {
+  // Get series info
+  const series = db.prepare('SELECT * FROM video_series WHERE series_slug = ?').get(slug);
+  if (!series) return null;
+
+  // Get all episodes with video details
+  const episodes = db
+    .prepare(
+      `
       SELECT
         ve.*,
         dv.raw_name as rawName,
@@ -890,25 +1135,23 @@ function getSeriesWithEpisodes(slug) {
       JOIN discovered_videos dv ON ve.video_id = dv.id
       WHERE ve.series_id = ?
       ORDER BY ve.season_number, ve.episode_number
-    `).all(series.id);
+    `
+    )
+    .all(series.id);
 
-    // Group by season
-    const seasons = {};
-    episodes.forEach(ep => {
-      if (!seasons[ep.season_number]) {
-        seasons[ep.season_number] = { number: ep.season_number, episodes: [] };
-      }
-      seasons[ep.season_number].episodes.push(ep);
-    });
+  // Group by season
+  const seasons = {};
+  episodes.forEach((ep) => {
+    if (!seasons[ep.season_number]) {
+      seasons[ep.season_number] = { number: ep.season_number, episodes: [] };
+    }
+    seasons[ep.season_number].episodes.push(ep);
+  });
 
-    return {
-      ...series,
-      seasons: Object.values(seasons)
-    };
-  } catch (error) {
-    console.error('Error fetching series with episodes:', error.message);
-    return null;
-  }
+  return {
+    ...series,
+    seasons: Object.values(seasons),
+  };
 }
 
 module.exports = {

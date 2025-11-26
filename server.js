@@ -444,10 +444,10 @@ app.get('/api/sources', (req, res) => {
  * GET /api/library/series
  * Get all TV series
  */
-app.get('/api/library/series', (req, res) => {
+app.get('/api/library/series', async (req, res) => {
   try {
     if (dbEnabled) {
-      const series = db.getAllSeries();
+      const series = await db.getAllSeries();
       res.json({ success: true, series });
     } else {
       res.json({ success: true, series: [], message: 'Database not available' });
@@ -461,13 +461,13 @@ app.get('/api/library/series', (req, res) => {
  * GET /api/library/series/:slug
  * Get series details with episodes grouped by season
  */
-app.get('/api/library/series/:slug', (req, res) => {
+app.get('/api/library/series/:slug', async (req, res) => {
   try {
     if (!dbEnabled) {
       return res.status(503).json({ success: false, error: 'Database not available' });
     }
 
-    const series = db.getSeriesWithEpisodes(req.params.slug);
+    const series = await db.getSeriesWithEpisodes(req.params.slug);
     if (!series) {
       return res.status(404).json({ success: false, error: 'Series not found' });
     }

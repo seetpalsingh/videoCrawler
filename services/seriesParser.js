@@ -229,16 +229,16 @@ class SeriesParser {
 
     try {
       // Find or create series
-      let series = db.findSeries(episodeInfo.seriesName);
+      let series = await db.findSeries(episodeInfo.seriesName);
 
       if (!series) {
-        const seriesId = db.createSeries({
+        const seriesId = await db.createSeries({
           series_name: episodeInfo.seriesName,
           series_slug: this.slugify(episodeInfo.seriesName)
         });
 
         if (seriesId) {
-          series = db.findSeries(episodeInfo.seriesName);
+          series = await db.findSeries(episodeInfo.seriesName);
         }
       }
 
@@ -248,7 +248,7 @@ class SeriesParser {
       }
 
       // Link episode to series
-      const episodeId = db.createEpisode({
+      const episodeId = await db.createEpisode({
         series_id: series.id,
         video_id: video.id,
         season_number: episodeInfo.season,
@@ -259,7 +259,7 @@ class SeriesParser {
 
       if (episodeId) {
         // Update series counts
-        db.updateSeriesCounts(series.id);
+        await db.updateSeriesCounts(series.id);
         console.log(`Linked ${episodeInfo.seriesName} S${episodeInfo.season}E${episodeInfo.episode} to series`);
         return {
           seriesId: series.id,
