@@ -336,6 +336,19 @@ class HTTPCrawler {
       let videosFoundOnThisPage = 0;
 
       for (const link of links) {
+        // Check if user requested stop from UI (check inside loop)
+        if (callbacks.checkStopRequested && callbacks.checkStopRequested()) {
+          console.log('Crawl stopped by user request from UI (during link processing).');
+          this.pauseRequested = true;
+          return;
+        }
+
+        // Check if pause was requested
+        if (this.pauseRequested) {
+          console.log('Crawl paused (during link processing).');
+          return;
+        }
+
         // If it's a video file, add to results
         if (this.isVideoFile(link)) {
           videosFoundOnThisPage++;

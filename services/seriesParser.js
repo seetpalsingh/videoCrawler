@@ -4,10 +4,20 @@ class SeriesParser {
   constructor() {
     this.episodePatterns = [
       { regex: /S(\d+)E(\d+)/i, type: 'standard' },      // S01E05, S1E5
-      { regex: /(\d+)x(\d+)/i, type: 'shorthand' },       // 1x05, 01x05
+      // More restrictive: only match if NOT preceded by quality indicators
+      { regex: /(?<![\d])(\d{1,2})x(\d{1,3})(?![\d])/i, type: 'shorthand' },  // 1x05, 2x10 (but not 720p x264)
       { regex: /Season[\s.]?(\d+)[\s.]?Episode[\s.]?(\d+)/i, type: 'long' }, // Season 1 Episode 5
-      { regex: /Ep?\.?\s*(\d+)/i, type: 'episode_only' }, // Ep5, E5, Episode 5
-      { regex: /Part[\s.]?(\d+)/i, type: 'part' },        // Part 5
+      // More restrictive: only match episode numbers 1-999, not years like 2024
+      { regex: /\bEp?\.?\s*(\d{1,3})\b/i, type: 'episode_only' }, // Ep5, E5, Episode 5 (1-999 only)
+      { regex: /\bPart[\s.]?(\d{1,3})\b/i, type: 'part' },        // Part 5 (1-999 only)
+    ];
+
+    // Patterns that should NEVER be considered episodes (quality/codec indicators)
+    this.excludePatterns = [
+      /\b(720|1080|480|2160)p?\b/i,    // Quality: 720p, 1080p, etc.
+      /\bx26[45]\b/i,                   // Codecs: x264, x265
+      /\bHEVC\b/i,                      // Codec: HEVC
+      /\b(19|20)\d{2}\b/,               // Years: 1900-2099
     ];
   }
 
@@ -40,9 +50,56 @@ class SeriesParser {
    * Detect episode pattern in filename
    */
   detectEpisodePattern(filename) {
+    // First check if filename contains quality/codec indicators that should be excluded
+    for (const excludePattern of this.excludePatterns) {
+      if (excludePattern.test(filename)) {
+        // Check if the match would conflict with episode pattern
+        const hasConflict = this.checkExcludeConflict(filename);
+        if (hasConflict) {
+          return null; // Don't treat as episode if it contains quality/codec markers
+        }
+      }
+    }
+
     for (const { regex, type } of this.episodePatterns) {
       const match = filename.match(regex);
       if (match) {
+        // Additional validation: don't match if the pattern is part of quality indicators
+        const matchedText = match[0];
+
+        // Skip if matched pattern looks like a quality indicator (e.g., "20x264" from "720p x264")
+        if (type === 'shorthand') {
+          const season = parseInt(match[1]);
+          const episode = parseInt(match[2]);
+
+          // Suspicious: season 20+ and episode 64, 65, 264, 265 (likely x264/x265)
+          if ((season === 20 || season === 80 || season === 8) && (episode === 264 || episode === 265 || episode === 64 || episode === 65)) {
+            continue; // Skip this match
+          }
+
+          // Suspicious: very high episode numbers (>100) usually indicate false positives
+          if (episode > 100) {
+            continue; // Skip this match
+          }
+        }
+
+        // Skip if matched pattern is a year (e.g., "e.2024")
+        if (type === 'episode_only') {
+          const epNum = parseInt(match[1]);
+          if (epNum >= 1900 && epNum <= 2099) {
+            continue; // Skip years
+          }
+
+          // Skip low episode numbers (1-9) if followed by a year
+          // e.g., "Movie.2.2024" or "Smile.2.2024" (these are sequels, not episodes)
+          if (epNum <= 9) {
+            const yearPattern = /e\.?(\d{1})\D*(19|20)\d{2}/i;
+            if (yearPattern.test(filename)) {
+              continue; // Skip movie sequels
+            }
+          }
+        }
+
         // Handle patterns with both season and episode
         if (match[2]) {
           return {
@@ -65,6 +122,18 @@ class SeriesParser {
     }
 
     return null;
+  }
+
+  /**
+   * Check if exclude patterns would conflict with episode detection
+   */
+  checkExcludeConflict(filename) {
+    // Check for specific patterns that indicate NOT a series
+    // e.g., "720p x264" should not be treated as "20x264"
+    if (/\b(720|1080|480|2160)p?\s*x26[45]\b/i.test(filename)) {
+      return true; // Conflict detected
+    }
+    return false;
   }
 
   /**

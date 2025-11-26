@@ -146,10 +146,17 @@ app.get('/api/crawl/stream', async (req, res) => {
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no'); // Disable nginx buffering
 
+  // Flush headers immediately to establish connection
+  res.flushHeaders();
+
   // Helper to send SSE event
   const sendEvent = (eventType, data) => {
-    res.write(`event: ${eventType}\n`);
-    res.write(`data: ${JSON.stringify(data)}\n\n`);
+    try {
+      res.write(`event: ${eventType}\n`);
+      res.write(`data: ${JSON.stringify(data)}\n\n`);
+    } catch (error) {
+      console.error('Error sending SSE event:', error.message);
+    }
   };
 
   try {
@@ -171,7 +178,15 @@ app.get('/api/crawl/stream', async (req, res) => {
     console.log(`Starting ${crawlType.toUpperCase()} stream crawl for: ${urlTrimmed}`);
 
     // Create job in database
-    const jobId = await db.createCrawlJob(urlTrimmed, `${crawlType}_crawl_stream`);
+    let jobId;
+    try {
+      jobId = await db.createCrawlJob(urlTrimmed, `${crawlType}_crawl_stream`);
+    } catch (error) {
+      console.error('Error creating crawl job:', error);
+      sendEvent('error', { error: 'Failed to create crawl job: ' + error.message });
+      res.end();
+      return;
+    }
 
     // Callback for progress updates
     const onProgress = (data) => {

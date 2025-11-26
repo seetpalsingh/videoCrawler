@@ -435,14 +435,34 @@ function getVideosMySQL(options = {}) {
     const offset = options.offset || 0;
 
     const sql = `
-      SELECT id, source_url as discoveredFrom, file_url as url, domain,
-        title as name, raw_name as rawName, year,
-        file_format as format, content_length as size,
-        size_formatted as sizeFormatted, duration_seconds as duration,
-        duration_human as durationHuman, probe_method as probeMethod,
-        meets_criteria as meetsCriteria, language_code as languageCode,
-        languages, has_subtitles as hasSubtitles, discovered_at as discoveredAt
-      FROM discovered_videos ORDER BY discovered_at DESC LIMIT ? OFFSET ?
+      SELECT
+        v.id,
+        v.source_url as discoveredFrom,
+        v.file_url as url,
+        v.domain,
+        v.title as name,
+        v.raw_name as rawName,
+        v.year,
+        v.file_format as format,
+        v.content_length as size,
+        v.size_formatted as sizeFormatted,
+        v.duration_seconds as duration,
+        v.duration_human as durationHuman,
+        v.probe_method as probeMethod,
+        v.meets_criteria as meetsCriteria,
+        v.language_code as languageCode,
+        v.languages,
+        v.has_subtitles as hasSubtitles,
+        v.discovered_at as discoveredAt,
+        CASE WHEN e.id IS NOT NULL THEN 1 ELSE 0 END as isSeries,
+        e.season_number as seasonNumber,
+        e.episode_number as episodeNumber,
+        s.series_name as seriesName
+      FROM discovered_videos v
+      LEFT JOIN video_episodes e ON v.id = e.video_id
+      LEFT JOIN video_series s ON e.series_id = s.id
+      ORDER BY v.discovered_at DESC
+      LIMIT ? OFFSET ?
     `;
 
     db.query(sql, [limit, offset], (err, results) => {
@@ -464,14 +484,34 @@ function getVideosSQLite(options = {}) {
   const offset = options.offset || 0;
 
   const stmt = db.prepare(`
-    SELECT id, source_url as discoveredFrom, file_url as url, domain,
-      title as name, raw_name as rawName, year,
-      file_format as format, content_length as size,
-      size_formatted as sizeFormatted, duration_seconds as duration,
-      duration_human as durationHuman, probe_method as probeMethod,
-      meets_criteria as meetsCriteria, language_code as languageCode,
-      languages, has_subtitles as hasSubtitles, discovered_at as discoveredAt
-    FROM discovered_videos ORDER BY discovered_at DESC LIMIT ? OFFSET ?
+    SELECT
+      v.id,
+      v.source_url as discoveredFrom,
+      v.file_url as url,
+      v.domain,
+      v.title as name,
+      v.raw_name as rawName,
+      v.year,
+      v.file_format as format,
+      v.content_length as size,
+      v.size_formatted as sizeFormatted,
+      v.duration_seconds as duration,
+      v.duration_human as durationHuman,
+      v.probe_method as probeMethod,
+      v.meets_criteria as meetsCriteria,
+      v.language_code as languageCode,
+      v.languages,
+      v.has_subtitles as hasSubtitles,
+      v.discovered_at as discoveredAt,
+      CASE WHEN e.id IS NOT NULL THEN 1 ELSE 0 END as isSeries,
+      e.season_number as seasonNumber,
+      e.episode_number as episodeNumber,
+      s.series_name as seriesName
+    FROM discovered_videos v
+    LEFT JOIN video_episodes e ON v.id = e.video_id
+    LEFT JOIN video_series s ON e.series_id = s.id
+    ORDER BY v.discovered_at DESC
+    LIMIT ? OFFSET ?
   `);
 
   return stmt.all(limit, offset);

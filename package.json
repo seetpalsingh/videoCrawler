@@ -9,7 +9,10 @@
     "format": "prettier --write \"**/*.{js,json,html,css,md}\"",
     "format:check": "prettier --check \"**/*.{js,json,html,css,md}\"",
     "lint": "eslint .",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix",
+    "migrate:sqlite-to-mysql": "node migrate-sqlite-to-mysql.js",
+    "migrate:mysql-to-sqlite": "node migrate-mysql-to-sqlite.js",
+    "migrate:mysql-text-support": "node migrate-mysql-increase-text-support.js"
   },
   "keywords": [
     "ftp",
@@ -36,6 +39,8 @@
     "eslint": "^9.39.1",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.4",
+    "eventsource": "^4.1.0",
+    "node-fetch": "^2.7.0",
     "nodemon": "^3.0.2",
     "prettier": "^3.6.2"
   }
