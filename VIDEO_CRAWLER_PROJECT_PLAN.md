@@ -1943,6 +1943,764 @@ https://publicdomainmovie.net/
 
 ---
 
+---
+
+## Step 4: TMDB Poster Integration with Lazy Loading
+
+### Overview
+Integrate The Movie Database (TMDB) API to fetch and display movie/series posters for discovered videos. Implement lazy loading to optimize image loading performance and prevent unnecessary API calls.
+
+### Environment Configuration
+
+**Add to `.env`**:
+```env
+# TMDB API Configuration
+TMDB_API_KEY=f2e3dbfc21610516b04f39759d10c211
+TMDB_API_BASE_URL=https://api.themoviedb.org/3
+TMDB_IMAGE_BASE_URL=https://image.tmdb.org/t/p
+TMDB_POSTER_SIZE=w500
+TMDB_CACHE_DURATION=604800  # 1 week in seconds
+```
+
+**Poster Size Options** (customizable via `TMDB_POSTER_SIZE`):
+- `w200` - Mobile/thumbnail (200px wide)
+- `w300` - Small poster
+- `w500` - Medium poster (recommended for desktop)
+- `w780` - Large poster
+- `original` - Original resolution
+
+### Database Schema Updates
+
+**Update `discovered_videos` table**:
+```sql
+ALTER TABLE discovered_videos ADD COLUMN tmdb_id TEXT;
+ALTER TABLE discovered_videos ADD COLUMN poster_path TEXT;
+ALTER TABLE discovered_videos ADD COLUMN poster_fetched_at DATETIME;
+CREATE INDEX idx_poster_path ON discovered_videos(poster_path);
+CREATE INDEX idx_tmdb_id ON discovered_videos(tmdb_id);
+```
+
+**Update `video_series` table**:
+```sql
+ALTER TABLE video_series ADD COLUMN tmdb_id TEXT;
+ALTER TABLE video_series ADD COLUMN poster_path TEXT;
+ALTER TABLE video_series ADD COLUMN backdrop_path TEXT;
+CREATE INDEX idx_series_tmdb_id ON video_series(tmdb_id);
+```
+
+### Backend Implementation
+
+#### 1. TMDB Service (`services/tmdbService.js`)
+
+**Purpose**: Interact with TMDB API to search and fetch poster data
+
+```javascript
+const axios = require('axios');
+require('dotenv').config();
+
+class TMDBService {
+  constructor() {
+    this.apiKey = process.env.TMDB_API_KEY;
+    this.apiBaseUrl = process.env.TMDB_API_BASE_URL || 'https://api.themoviedb.org/3';
+    this.imageBaseUrl = process.env.TMDB_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p';
+    this.posterSize = process.env.TMDB_POSTER_SIZE || 'w500';
+
+    // Rate limiting: TMDB free tier = 40 requests/10 seconds
+    this.requestQueue = [];
+    this.isProcessing = false;
+  }
+
+  /**
+   * Search for a movie by title and year
+   * @param {string} title - Movie title
+   * @param {string} year - Release year (optional)
+   * @returns {Promise<Object>} Search results
+   */
+  async searchMovie(title, year = null) {
+    const params = {
+      api_key: this.apiKey,
+      query: title,
+      include_adult: false
+    };
+
+    if (year) {
+      params.year = year;
+    }
+
+    try {
+      const response = await this.makeRequest('/search/movie', params);
+      return response.data.results[0] || null; // Return best match
+    } catch (error) {
+      console.error(`TMDB search error for "${title}":`, error.message);
+      return null;
+    }
+  }
+
+  /**
+   * Search for a TV series by name
+   * @param {string} name - Series name
+   * @param {number} year - First air year (optional)
+   * @returns {Promise<Object>} Search results
+   */
+  async searchTVShow(name, year = null) {
+    const params = {
+      api_key: this.apiKey,
+      query: name,
+      include_adult: false
+    };
+
+    if (year) {
+      params.first_air_date_year = year;
+    }
+
+    try {
+      const response = await this.makeRequest('/search/tv', params);
+      return response.data.results[0] || null;
+    } catch (error) {
+      console.error(`TMDB TV search error for "${name}":`, error.message);
+      return null;
+    }
+  }
+
+  /**
+   * Construct full poster URL from poster_path
+   * @param {string} posterPath - Poster path from TMDB (e.g., "/74OqO31AaubZGgreiHIomFyOXUx.jpg")
+   * @param {string} size - Poster size (w200, w300, w500, w780, original)
+   * @returns {string} Full poster URL
+   */
+  getPosterUrl(posterPath, size = null) {
+    if (!posterPath) return null;
+    const posterSize = size || this.posterSize;
+    return `${this.imageBaseUrl}/${posterSize}${posterPath}`;
+  }
+
+  /**
+   * Rate-limited API request
+   */
+  async makeRequest(endpoint, params) {
+    // Simple rate limiting: max 4 requests/second
+    await this.rateLimitDelay();
+    return axios.get(`${this.apiBaseUrl}${endpoint}`, { params });
+  }
+
+  async rateLimitDelay() {
+    return new Promise(resolve => setTimeout(resolve, 250)); // 250ms between requests
+  }
+
+  /**
+   * Get TMDB configuration (poster sizes, image base URL)
+   */
+  getConfig() {
+    return {
+      imageBaseUrl: this.imageBaseUrl,
+      posterSize: this.posterSize,
+      availableSizes: ['w200', 'w300', 'w500', 'w780', 'original']
+    };
+  }
+}
+
+module.exports = new TMDBService();
+```
+
+#### 2. Poster Fetch CLI Script (`fetch-posters.js`)
+
+**Purpose**: Batch fetch posters for existing videos (similar to `fix-episode-titles.js`)
+
+```javascript
+#!/usr/bin/env node
+
+require('dotenv').config({ override: true });
+const db = require('./services/database');
+const tmdbService = require('./services/tmdbService');
+const seriesParser = require('./services/seriesParser');
+
+/**
+ * Fetch TMDB posters for all videos without poster_path
+ */
+async function fetchPosters() {
+  try {
+    console.log('🎬 Starting TMDB Poster Fetch...');
+    console.log();
+
+    // Get all videos without posters
+    console.log('📋 Fetching videos without posters...');
+    const videos = db.getVideosWithoutPosters();
+
+    console.log(`Found ${videos.length} videos without posters`);
+    console.log();
+
+    if (videos.length === 0) {
+      console.log('✅ All videos already have posters!');
+      return;
+    }
+
+    console.log('⚠️  This will make TMDB API requests (rate limit: 40/10sec)');
+    console.log('   Press Ctrl+C to cancel, or wait 5 seconds to continue...');
+    await new Promise(resolve => setTimeout(resolve, 5000));
+
+    console.log();
+    console.log('🔍 Fetching posters from TMDB...');
+    console.log('='.repeat(80));
+
+    let processed = 0;
+    let successful = 0;
+    let failed = 0;
+
+    for (const video of videos) {
+      processed++;
+
+      // Detect if video is series or movie
+      const episodeInfo = seriesParser.parseEpisodeInfo(
+        video.raw_name,
+        video.file_url
+      );
+
+      let tmdbData = null;
+
+      if (episodeInfo) {
+        // TV Series
+        console.log(`[${processed}/${videos.length}] 📺 Searching TV: "${episodeInfo.seriesName}"`);
+        tmdbData = await tmdbService.searchTVShow(episodeInfo.seriesName, video.year);
+      } else {
+        // Movie
+        console.log(`[${processed}/${videos.length}] 🎬 Searching Movie: "${video.title}" ${video.year || ''}`);
+        tmdbData = await tmdbService.searchMovie(video.title, video.year);
+      }
+
+      if (tmdbData && tmdbData.poster_path) {
+        // Save to database
+        db.updatePoster(video.id, {
+          tmdb_id: tmdbData.id,
+          poster_path: tmdbData.poster_path,
+          poster_fetched_at: new Date().toISOString()
+        });
+
+        successful++;
+        console.log(`   ✓ Found poster: ${tmdbService.getPosterUrl(tmdbData.poster_path, 'w200')}`);
+      } else {
+        failed++;
+        console.log(`   ✗ No poster found`);
+      }
+
+      // Progress indicator
+      if (processed % 10 === 0) {
+        console.log();
+        console.log(`📊 Progress: ${processed}/${videos.length} | Success: ${successful} | Failed: ${failed}`);
+        console.log();
+      }
+    }
+
+    console.log();
+    console.log('='.repeat(80));
+    console.log('✅ POSTER FETCH COMPLETE!');
+    console.log('='.repeat(80));
+    console.log();
+    console.log(`📊 Summary:`);
+    console.log(`   Total processed: ${processed}`);
+    console.log(`   Successful: ${successful} (${Math.round(successful/processed*100)}%)`);
+    console.log(`   Failed: ${failed}`);
+    console.log();
+
+  } catch (error) {
+    console.error();
+    console.error('❌ Poster fetch failed:', error.message);
+    console.error();
+    process.exit(1);
+  }
+}
+
+// Run fetch
+if (require.main === module) {
+  fetchPosters();
+}
+
+module.exports = { fetchPosters };
+```
+
+#### 3. Database Service Updates (`services/database.js`)
+
+**Add new methods**:
+
+```javascript
+function getVideosWithoutPosters(limit = 1000) {
+  const stmt = db.prepare(`
+    SELECT id, title, raw_name, year, file_url
+    FROM discovered_videos
+    WHERE poster_path IS NULL
+    ORDER BY discovered_at DESC
+    LIMIT ?
+  `);
+  return stmt.all(limit);
+}
+
+function updatePoster(videoId, posterData) {
+  const stmt = db.prepare(`
+    UPDATE discovered_videos
+    SET tmdb_id = ?,
+        poster_path = ?,
+        poster_fetched_at = ?
+    WHERE id = ?
+  `);
+  return stmt.run(
+    posterData.tmdb_id,
+    posterData.poster_path,
+    posterData.poster_fetched_at,
+    videoId
+  );
+}
+
+function updateSeriesPoster(seriesId, posterData) {
+  const stmt = db.prepare(`
+    UPDATE video_series
+    SET tmdb_id = ?,
+        poster_path = ?,
+        backdrop_path = ?
+    WHERE id = ?
+  `);
+  return stmt.run(
+    posterData.tmdb_id,
+    posterData.poster_path,
+    posterData.backdrop_path || null,
+    seriesId
+  );
+}
+
+module.exports = {
+  // ... existing exports
+  getVideosWithoutPosters,
+  updatePoster,
+  updateSeriesPoster
+};
+```
+
+#### 4. Server API Endpoints (`server.js`)
+
+**Add new routes**:
+
+```javascript
+// Get TMDB configuration
+app.get('/api/posters/config', (req, res) => {
+  try {
+    const config = tmdbService.getConfig();
+    res.json({ success: true, config });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Trigger batch poster fetch
+app.post('/api/posters/fetch-batch', async (req, res) => {
+  try {
+    const { fetchPosters } = require('./fetch-posters');
+
+    // Run in background
+    fetchPosters().catch(err => {
+      console.error('Background poster fetch failed:', err);
+    });
+
+    res.json({
+      success: true,
+      message: 'Poster fetch started in background'
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Update /api/videos to include poster_path
+app.get('/api/videos', async (req, res) => {
+  try {
+    const { limit = 50, offset = 0 } = req.query;
+    const videos = db.getDiscoveredVideos(parseInt(limit), parseInt(offset));
+
+    // Add full poster URLs
+    const videosWithPosters = videos.map(video => ({
+      ...video,
+      posterUrl: video.poster_path
+        ? tmdbService.getPosterUrl(video.poster_path)
+        : null
+    }));
+
+    res.json({
+      success: true,
+      videos: videosWithPosters,
+      totalCount: db.getTotalVideosCount()
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+```
+
+### Frontend Implementation
+
+#### 1. Lazy Loading Utility (`public/lazyLoader.js`)
+
+**Purpose**: Implement Intersection Observer for lazy loading images
+
+```javascript
+/**
+ * Lazy Loading Image Manager
+ * Uses Intersection Observer API for optimal performance
+ */
+class LazyLoader {
+  constructor(options = {}) {
+    this.options = {
+      rootMargin: '50px',  // Load 50px before entering viewport
+      threshold: 0.01,
+      ...options
+    };
+
+    this.observer = null;
+    this.init();
+  }
+
+  init() {
+    // Check browser support
+    if ('IntersectionObserver' in window) {
+      this.observer = new IntersectionObserver(
+        this.handleIntersection.bind(this),
+        this.options
+      );
+    } else {
+      // Fallback for older browsers - load all images immediately
+      console.warn('IntersectionObserver not supported, loading all images');
+      this.loadAllImages();
+    }
+  }
+
+  /**
+   * Observe an image element for lazy loading
+   * @param {HTMLImageElement} img - Image element
+   */
+  observe(img) {
+    if (this.observer) {
+      this.observer.observe(img);
+    } else {
+      this.loadImage(img);
+    }
+  }
+
+  /**
+   * Handle intersection events
+   */
+  handleIntersection(entries) {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const img = entry.target;
+        this.loadImage(img);
+        this.observer.unobserve(img);
+      }
+    });
+  }
+
+  /**
+   * Load image from data-src attribute
+   * @param {HTMLImageElement} img
+   */
+  loadImage(img) {
+    const src = img.dataset.src;
+
+    if (!src) return;
+
+    // Show skeleton loader
+    img.classList.add('loading');
+
+    // Create new image to preload
+    const tempImg = new Image();
+
+    tempImg.onload = () => {
+      img.src = src;
+      img.classList.remove('loading');
+      img.classList.add('loaded');
+    };
+
+    tempImg.onerror = () => {
+      img.classList.remove('loading');
+      img.classList.add('error');
+      // Fallback to gradient placeholder
+      img.src = '';
+    };
+
+    tempImg.src = src;
+  }
+
+  /**
+   * Fallback for browsers without IntersectionObserver
+   */
+  loadAllImages() {
+    document.querySelectorAll('img[data-src]').forEach(img => {
+      this.loadImage(img);
+    });
+  }
+
+  /**
+   * Destroy observer
+   */
+  destroy() {
+    if (this.observer) {
+      this.observer.disconnect();
+    }
+  }
+}
+
+// Global lazy loader instance
+const lazyLoader = new LazyLoader();
+```
+
+#### 2. Update Findings Grid (`public/findings.html`)
+
+**Replace gradient placeholder with lazy-loaded images**:
+
+```html
+<!-- Existing video card (lines 412-424) -->
+<div class="video-poster">
+  ${video.posterUrl
+    ? `<img
+        data-src="${video.posterUrl}"
+        alt="${video.title}"
+        class="poster-image"
+        loading="lazy"
+      />`
+    : `<div class="poster-placeholder">
+        <span class="poster-icon">🎬</span>
+      </div>`
+  }
+
+  <!-- Existing badges -->
+  <div class="badge badge-format">${video.format}</div>
+  ${video.year ? `<div class="badge badge-year">${video.year}</div>` : ''}
+  <!-- ... other badges -->
+</div>
+```
+
+**Add CSS for poster images and skeleton loader**:
+
+```css
+.poster-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.poster-image.loading {
+  background: linear-gradient(
+    90deg,
+    #2a2a2a 25%,
+    #3a3a3a 50%,
+    #2a2a2a 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s infinite;
+}
+
+.poster-image.loaded {
+  opacity: 1;
+}
+
+.poster-image.error {
+  display: none;
+}
+
+.poster-placeholder {
+  width: 100%;
+  aspect-ratio: 2/3;
+  background: linear-gradient(135deg, #2a2a2a 0%, #1a1a1a 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.poster-icon {
+  font-size: 60px;
+  opacity: 0.3;
+}
+
+@keyframes skeleton-loading {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+```
+
+**Update JavaScript to initialize lazy loading**:
+
+```javascript
+// In findings.html <script> section
+function renderVideoCard(video) {
+  const card = document.createElement('div');
+  card.className = 'video-card';
+  card.innerHTML = `
+    <div class="video-poster">
+      ${video.posterUrl
+        ? `<img
+            data-src="${video.posterUrl}"
+            alt="${video.title}"
+            class="poster-image"
+          />`
+        : `<div class="poster-placeholder">
+            <span class="poster-icon">🎬</span>
+          </div>`
+      }
+      <!-- badges... -->
+    </div>
+    <!-- video info... -->
+  `;
+
+  // Initialize lazy loading for this image
+  const img = card.querySelector('img[data-src]');
+  if (img) {
+    lazyLoader.observe(img);
+  }
+
+  return card;
+}
+```
+
+#### 3. Update Library Page (`public/library.js`)
+
+**Add posters to episode cards**:
+
+```javascript
+// In library.js renderEpisodeCard function (lines 143-169)
+function renderEpisodeCard(episode) {
+  return `
+    <div class="episode-card">
+      ${episode.posterUrl
+        ? `<img
+            data-src="${episode.posterUrl}"
+            alt="${episode.episode_title}"
+            class="episode-poster"
+          />`
+        : `<div class="episode-placeholder">📺</div>`
+      }
+      <div class="episode-badge">S${pad(episode.season_number)}E${pad(episode.episode_number)}</div>
+      <div class="episode-title">${episode.episode_title}</div>
+      <!-- ... rest of card content -->
+    </div>
+  `;
+}
+
+// After rendering, observe images
+document.querySelectorAll('.episode-poster[data-src]').forEach(img => {
+  lazyLoader.observe(img);
+});
+```
+
+### Integration Workflow
+
+**Automatic poster fetching during crawl**:
+
+```javascript
+// In httpCrawler.js or ftpCrawler.js after saving video
+async function saveVideoWithPoster(videoData) {
+  // Save video to database
+  const savedVideo = db.saveVideo(videoData);
+
+  // Fetch poster in background (don't block crawl)
+  fetchPosterForVideo(savedVideo).catch(err => {
+    console.error('Poster fetch failed:', err);
+  });
+
+  return savedVideo;
+}
+
+async function fetchPosterForVideo(video) {
+  const episodeInfo = seriesParser.parseEpisodeInfo(video.raw_name, video.file_url);
+
+  let tmdbData;
+  if (episodeInfo) {
+    tmdbData = await tmdbService.searchTVShow(episodeInfo.seriesName, video.year);
+  } else {
+    tmdbData = await tmdbService.searchMovie(video.title, video.year);
+  }
+
+  if (tmdbData && tmdbData.poster_path) {
+    db.updatePoster(video.id, {
+      tmdb_id: tmdbData.id,
+      poster_path: tmdbData.poster_path,
+      poster_fetched_at: new Date().toISOString()
+    });
+  }
+}
+```
+
+### Implementation Tasks
+
+**Phase 4A: Backend Setup (2 days)**
+1. Add TMDB configuration to `.env`
+2. Update database schema (add poster columns)
+3. Create `services/tmdbService.js`
+4. Add database methods: `getVideosWithoutPosters`, `updatePoster`
+5. Create `fetch-posters.js` CLI tool
+
+**Phase 4B: API Integration (1 day)**
+1. Add `/api/posters/config` endpoint
+2. Add `/api/posters/fetch-batch` endpoint
+3. Update `/api/videos` to include poster URLs
+4. Update `/api/library/series/:slug` to include poster URLs
+
+**Phase 4C: Frontend Lazy Loading (2 days)**
+1. Create `public/lazyLoader.js` utility
+2. Update `findings.html` with poster images
+3. Add skeleton loader CSS
+4. Update `library.js` with episode posters
+5. Test lazy loading with 100+ images
+
+**Phase 4D: Testing & Optimization (1 day)**
+1. Test TMDB API rate limiting
+2. Test lazy loading performance
+3. Test fallback to placeholder on errors
+4. Test with different poster sizes (w200, w500)
+5. Verify caching prevents duplicate API calls
+
+### Total Time: ~6 days
+
+### Performance Considerations
+
+**TMDB API Rate Limiting**:
+- Free tier: 40 requests per 10 seconds
+- Implement 250ms delay between requests
+- Cache results in database to avoid re-fetching
+- Batch process during off-peak hours
+
+**Lazy Loading Benefits**:
+- Reduces initial page load time
+- Saves bandwidth (only loads visible images)
+- Improves performance for grids with 100+ items
+- Better mobile performance
+
+**Caching Strategy**:
+- Cache poster_path in database (1 week TTL)
+- Use browser cache for image files
+- Re-fetch only if poster_fetched_at > 7 days old
+
+### Configuration Options
+
+**Customizable poster sizes**:
+```javascript
+// In frontend, support responsive images
+function getPosterUrl(posterPath, screenSize) {
+  const size = screenSize === 'mobile' ? 'w200' : 'w500';
+  return `https://image.tmdb.org/t/p/${size}${posterPath}`;
+}
+```
+
+**Environment variables**:
+```env
+TMDB_POSTER_SIZE=w500          # Default poster size
+TMDB_CACHE_DURATION=604800     # Cache duration (seconds)
+TMDB_AUTO_FETCH=true           # Auto-fetch during crawl
+TMDB_BATCH_SIZE=50             # Batch processing size
+```
+
+---
+
 **End of Project Plan**
 
 **Ready to start implementation when you give the go-ahead!**
