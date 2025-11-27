@@ -4,6 +4,7 @@ class SeriesParser {
   constructor() {
     this.episodePatterns = [
       { regex: /S(\d+)E(\d+)/i, type: 'standard' },      // S01E05, S1E5
+      { regex: /S(\d+)\s+E(\d+)/i, type: 'standard' },   // S01 E16, S1 E5 (with space)
       // More restrictive: only match if NOT preceded by quality indicators
       { regex: /(?<![\d])(\d{1,2})x(\d{1,3})(?![\d])/i, type: 'shorthand' },  // 1x05, 2x10 (but not 720p x264)
       { regex: /Season[\s.]?(\d+)[\s.]?Episode[\s.]?(\d+)/i, type: 'long' }, // Season 1 Episode 5
@@ -247,14 +248,23 @@ class SeriesParser {
         return null;
       }
 
-      // Link episode to series
+      // Link episode to series with full video metadata
       const episodeId = await db.createEpisode({
         series_id: series.id,
         video_id: video.id,
         season_number: episodeInfo.season,
         episode_number: episodeInfo.episode,
         episode_title: video.name || video.rawName,
-        detected_pattern: episodeInfo.pattern
+        detected_pattern: episodeInfo.pattern,
+        // Video metadata
+        url: video.url,
+        raw_name: video.rawName,
+        size_formatted: video.sizeFormatted,
+        duration_seconds: video.duration,
+        duration_human: video.durationHuman,
+        language_code: video.languageCode,
+        languages: video.languages,
+        has_subtitles: video.hasSubtitles
       });
 
       if (episodeId) {

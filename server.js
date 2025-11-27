@@ -58,46 +58,81 @@ app.post('/api/crawl', async (req, res) => {
     // Create job in database
     const jobId = await db.createCrawlJob(url, `${crawlType}_crawl`);
 
-    // Start crawling
-    const result = await crawler.crawl(url, maxPages);
+    // Initialize series parser for real-time processing
+    const seriesParser = new SeriesParser();
+    let moviesCount = 0;
+    let episodesCount = 0;
+
+    // Real-time callback: Save each video immediately as it's found
+    const onVideoFound = async (video) => {
+      if (!dbEnabled || !video.url) return; // Skip if no DB or incomplete data
+
+      try {
+        const videoWithFormat = {
+          ...video,
+          format: video.rawName ? video.rawName.split('.').pop().toUpperCase() : '',
+        };
+
+        // Check if this is a series episode
+        const episodeInfo = seriesParser.parseEpisodeInfo(
+          videoWithFormat.rawName || '',
+          videoWithFormat.path || '',
+          videoWithFormat.url || ''
+        );
+
+        if (episodeInfo) {
+          // This is a series episode - save to video_episodes
+          let series = await db.findSeries(episodeInfo.seriesName);
+
+          if (!series) {
+            const seriesId = await db.createSeries({
+              series_name: episodeInfo.seriesName,
+              series_slug: seriesParser.slugify(episodeInfo.seriesName)
+            });
+
+            if (seriesId) {
+              series = await db.findSeries(episodeInfo.seriesName);
+            }
+          }
+
+          if (series) {
+            await db.createEpisode({
+              series_id: series.id,
+              video_id: null,
+              season_number: episodeInfo.season,
+              episode_number: episodeInfo.episode,
+              episode_title: videoWithFormat.name || videoWithFormat.rawName,
+              detected_pattern: episodeInfo.pattern,
+              url: videoWithFormat.url,
+              raw_name: videoWithFormat.rawName,
+              size_formatted: videoWithFormat.sizeFormatted,
+              duration_seconds: videoWithFormat.duration,
+              duration_human: videoWithFormat.durationHuman,
+              language_code: videoWithFormat.languageCode,
+              languages: videoWithFormat.languages,
+              has_subtitles: videoWithFormat.hasSubtitles
+            });
+
+            await db.updateSeriesCounts(series.id);
+            episodesCount++;
+            console.log(`✓ Series: ${episodeInfo.seriesName} S${episodeInfo.season}E${episodeInfo.episode}`);
+          }
+        } else {
+          // This is a standalone movie - save to discovered_videos
+          await db.saveVideo(videoWithFormat);
+          moviesCount++;
+          console.log(`✓ Movie: ${videoWithFormat.name || videoWithFormat.rawName}`);
+        }
+      } catch (error) {
+        console.error('Error saving video:', error.message);
+      }
+    };
+
+    // Start crawling with real-time callback
+    const result = await crawler.crawl(url, maxPages, { onVideoFound });
 
     if (result.success) {
-      // Save videos to database
-      if (dbEnabled && result.videos.length > 0) {
-        const videosWithFormat = result.videos.map((v) => ({
-          ...v,
-          format: v.rawName ? v.rawName.split('.').pop().toUpperCase() : '',
-        }));
-        await db.saveVideos(videosWithFormat);
-        console.log(`Saved ${videosWithFormat.length} videos to database`);
-
-        // Process videos for series detection
-        const seriesParser = new SeriesParser();
-        let seriesProcessed = 0;
-
-        // Get all saved videos to process for series
-        const allVideos = await db.getVideos({ limit: 1000, offset: 0 });
-
-        for (const video of videosWithFormat) {
-          try {
-            // Find the saved video with ID
-            const savedVideo = allVideos.find(v => v.url === video.url);
-
-            if (savedVideo) {
-              const seriesInfo = await seriesParser.processVideo(savedVideo);
-              if (seriesInfo) {
-                seriesProcessed++;
-              }
-            }
-          } catch (error) {
-            console.error('Error processing series for video:', error.message);
-          }
-        }
-
-        if (seriesProcessed > 0) {
-          console.log(`Processed ${seriesProcessed} episodes into series`);
-        }
-      }
+      console.log(`\nCrawl complete: ${moviesCount} movies, ${episodesCount} episodes`);
 
       // Update job status
       await db.updateCrawlJob(jobId, {

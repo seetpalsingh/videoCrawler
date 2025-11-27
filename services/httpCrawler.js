@@ -139,6 +139,7 @@ class HTTPCrawler {
   detectSeriesPattern(filename) {
     const episodePatterns = [
       /S(\d+)E(\d+)/i,                                    // S01E01, S1E1
+      /S(\d+)\s+E(\d+)/i,                                 // S01 E16, S1 E5 (with space)
       /(\d+)x(\d+)/i,                                     // 1x01, 01x01
       /Season[\s.]?(\d+)[\s.]?Episode[\s.]?(\d+)/i,      // Season 1 Episode 1
       /[\s._-]E(\d{1,3})[\s._-]/i,                       // E01, E1 (with boundaries)

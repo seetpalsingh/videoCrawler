@@ -891,21 +891,39 @@ function createEpisodeMySQL(data) {
   return new Promise((resolve, reject) => {
     const sql = `
       INSERT INTO video_episodes
-      (series_id, video_id, season_number, episode_number, episode_title, detected_pattern)
-      VALUES (?, ?, ?, ?, ?, ?)
+      (series_id, video_id, season_number, episode_number, episode_title, detected_pattern,
+       url, raw_name, size_formatted, duration_seconds, duration_human,
+       language_code, languages, has_subtitles)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         episode_title = VALUES(episode_title),
-        detected_pattern = VALUES(detected_pattern)
+        detected_pattern = VALUES(detected_pattern),
+        url = VALUES(url),
+        raw_name = VALUES(raw_name),
+        size_formatted = VALUES(size_formatted),
+        duration_seconds = VALUES(duration_seconds),
+        duration_human = VALUES(duration_human),
+        language_code = VALUES(language_code),
+        languages = VALUES(languages),
+        has_subtitles = VALUES(has_subtitles)
     `;
     db.query(
       sql,
       [
         data.series_id,
-        data.video_id,
+        data.video_id || null,
         data.season_number,
         data.episode_number,
         data.episode_title,
         data.detected_pattern,
+        data.url || null,
+        data.raw_name || null,
+        data.size_formatted || null,
+        data.duration_seconds || null,
+        data.duration_human || null,
+        data.language_code || null,
+        data.languages || null,
+        data.has_subtitles || 0,
       ],
       (err, result) => {
         if (err) {
@@ -1074,17 +1092,25 @@ function getSeriesWithEpisodesMySQL(slug) {
 
       const series = results[0];
 
-      // Get all episodes with video details
+      // Get all episodes with video details (now stored directly in video_episodes)
       const episodesSql = `
         SELECT
-          ve.*,
-          dv.raw_name as rawName,
-          dv.file_url as url,
-          dv.size_formatted as sizeFormatted,
-          dv.duration_seconds as duration,
-          dv.duration_human as durationHuman
+          ve.id,
+          ve.series_id,
+          ve.video_id,
+          ve.season_number,
+          ve.episode_number,
+          ve.episode_title,
+          ve.detected_pattern,
+          ve.raw_name as rawName,
+          ve.url,
+          ve.size_formatted as sizeFormatted,
+          ve.duration_seconds as duration,
+          ve.duration_human as durationHuman,
+          ve.language_code as languageCode,
+          ve.languages,
+          ve.has_subtitles as hasSubtitles
         FROM video_episodes ve
-        JOIN discovered_videos dv ON ve.video_id = dv.id
         WHERE ve.series_id = ?
         ORDER BY ve.season_number, ve.episode_number
       `;
@@ -1119,20 +1145,27 @@ function getSeriesWithEpisodesSQLite(slug) {
   const series = db.prepare('SELECT * FROM video_series WHERE series_slug = ?').get(slug);
   if (!series) return null;
 
-  // Get all episodes with video details
+  // Get all episodes with video details (now stored directly in video_episodes)
   const episodes = db
     .prepare(
       `
       SELECT
-        ve.*,
-        dv.raw_name as rawName,
-        dv.file_url as url,
-        dv.path,
-        dv.size_formatted as sizeFormatted,
-        dv.duration_seconds as duration,
-        dv.duration_human as durationHuman
+        ve.id,
+        ve.series_id,
+        ve.video_id,
+        ve.season_number,
+        ve.episode_number,
+        ve.episode_title,
+        ve.detected_pattern,
+        ve.raw_name as rawName,
+        ve.url,
+        ve.size_formatted as sizeFormatted,
+        ve.duration_seconds as duration,
+        ve.duration_human as durationHuman,
+        ve.language_code as languageCode,
+        ve.languages,
+        ve.has_subtitles as hasSubtitles
       FROM video_episodes ve
-      JOIN discovered_videos dv ON ve.video_id = dv.id
       WHERE ve.series_id = ?
       ORDER BY ve.season_number, ve.episode_number
     `
