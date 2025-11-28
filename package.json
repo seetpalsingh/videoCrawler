@@ -10,9 +10,15 @@
     "format:check": "prettier --check \"**/*.{js,json,html,css,md}\"",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "migrate:sqlite-to-mysql": "node migrate-sqlite-to-mysql.js",
-    "migrate:mysql-to-sqlite": "node migrate-mysql-to-sqlite.js",
-    "migrate:mysql-text-support": "node migrate-mysql-increase-text-support.js"
+    "db:migrate": "node migrate-schema.js",
+    "db:migrate:force": "node migrate-schema.js --force",
+    "db:migrate:dry-run": "node migrate-schema.js --dry-run",
+    "db:transfer:to-mysql": "node migrate-sqlite-to-mysql.js",
+    "db:transfer:to-sqlite": "node migrate-mysql-to-sqlite.js",
+    "db:fix:mysql-text": "node migrate-mysql-increase-text-support.js",
+    "posters:download": "node download-posters.js",
+    "posters:download:manual": "node download-posters-manual.js",
+    "test:tmdb": "node test-tmdb.js"
   },
   "keywords": [
     "ftp",

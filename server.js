@@ -24,6 +24,48 @@ let dbEnabled = false;
 const activeCrawlers = new Map();
 
 /**
+ * Automatic Poster Download for Crawled Videos
+ * Downloads posters for videos discovered during the crawl
+ */
+async function downloadPostersForCrawl(jobId) {
+  // Check if auto-download is enabled
+  if (process.env.POSTER_AUTO_DOWNLOAD !== 'true') {
+    return;
+  }
+
+  const delay = parseInt(process.env.POSTER_AUTO_DOWNLOAD_DELAY) || 5000;
+  const batchSize = parseInt(process.env.POSTER_BATCH_SIZE) || 100;
+
+  console.log(`\n🎬 Auto-download posters will start in ${delay / 1000} seconds...`);
+
+  // Wait for configured delay
+  setTimeout(async () => {
+    try {
+      console.log('🎬 Starting automatic poster download...');
+
+      const { downloadPosters } = require('./download-posters');
+
+      // Get videos without posters (limited by batch size)
+      const videos = await db.getVideosWithoutPosters(batchSize);
+
+      if (videos.length === 0) {
+        console.log('✅ No videos need poster downloads');
+        return;
+      }
+
+      console.log(`📥 Downloading posters for ${videos.length} videos...`);
+
+      // Run poster download
+      await downloadPosters();
+
+      console.log('✅ Automatic poster download complete!');
+    } catch (error) {
+      console.error('❌ Automatic poster download failed:', error.message);
+    }
+  }, delay);
+}
+
+/**
  * POST /api/crawl
  * Crawl a URL (FTP or HTTP) for video files
  * Set maxPages to 0 for unlimited crawling
@@ -149,6 +191,9 @@ app.post('/api/crawl', async (req, res) => {
         ...result,
       });
       crawlHistory = crawlHistory.slice(0, 10);
+
+      // Trigger automatic poster download
+      downloadPostersForCrawl(jobId);
     } else {
       await db.updateCrawlJob(jobId, { status: 'failed' });
     }
@@ -267,6 +312,9 @@ app.get('/api/crawl/stream', async (req, res) => {
       if (crawler) {
         crawler.stopRequested = true;
         console.log('Setting stop flag due to client disconnection');
+
+        // Trigger poster download for interrupted crawl
+        downloadPostersForCrawl(jobId);
       }
     });
 
@@ -324,6 +372,9 @@ app.get('/api/crawl/stream', async (req, res) => {
         videosFound: result.videosFound,
         crawledPagesLoaded: result.crawledPagesLoaded || 0,
       });
+
+      // Trigger automatic poster download
+      downloadPostersForCrawl(jobId);
     } else {
       await db.updateCrawlJob(jobId, { status: 'failed' });
       sendEvent('error', { error: result.error || 'Crawl failed' });
@@ -509,6 +560,47 @@ app.get('/api/library/series/:slug', async (req, res) => {
 
     res.json({ success: true, series });
   } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/posters/retry-failed
+ * Manually retry downloading posters for failed or unavailable videos
+ */
+app.post('/api/posters/retry-failed', async (req, res) => {
+  try {
+    if (!dbEnabled) {
+      return res.status(503).json({ success: false, error: 'Database not available' });
+    }
+
+    const { retryUnavailable = false } = req.body;
+
+    // Reset failed/unavailable videos to pending status for retry
+    const resetCount = await db.resetPosterStatus(retryUnavailable);
+
+    if (resetCount === 0) {
+      return res.json({
+        success: true,
+        message: 'No failed/unavailable posters to retry',
+        count: 0,
+      });
+    }
+
+    // Trigger poster download in background
+    const { downloadPosters } = require('./download-posters');
+    downloadPosters().catch(err => {
+      console.error('Manual retry poster download failed:', err);
+    });
+
+    res.json({
+      success: true,
+      message: `Retrying ${resetCount} failed posters in background`,
+      count: resetCount,
+      retryingUnavailable: retryUnavailable,
+    });
+  } catch (error) {
+    console.error('Retry failed posters error:', error);
     res.status(500).json({ success: false, error: error.message });
   }
 });

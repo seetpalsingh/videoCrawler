@@ -1187,6 +1187,274 @@ function getSeriesWithEpisodesSQLite(slug) {
   };
 }
 
+/**
+ * Get videos without posters
+ */
+function getVideosWithoutPosters(limit = 100) {
+  if (!db) return [];
+
+  try {
+    if (dbType === 'mysql') {
+      return getVideosWithoutPostersMySQL(limit);
+    } else {
+      return getVideosWithoutPostersSQLite(limit);
+    }
+  } catch (error) {
+    console.error('Error fetching videos without posters:', error.message);
+    return [];
+  }
+}
+
+/**
+ * Get videos without posters from MySQL
+ */
+function getVideosWithoutPostersMySQL(limit) {
+  return new Promise((resolve) => {
+    const sql = `
+      SELECT id, title, raw_name, year, file_url
+      FROM discovered_videos
+      WHERE (local_poster_path IS NULL OR local_poster_path = '')
+        AND poster_status NOT IN ('failed', 'unavailable')
+      ORDER BY discovered_at DESC
+      LIMIT ?
+    `;
+
+    db.query(sql, [limit], (err, results) => {
+      if (err) {
+        console.error('MySQL query error:', err.message);
+        resolve([]);
+      } else {
+        resolve(results);
+      }
+    });
+  });
+}
+
+/**
+ * Get videos without posters from SQLite
+ */
+function getVideosWithoutPostersSQLite(limit) {
+  const stmt = db.prepare(`
+    SELECT id, title, raw_name, year, file_url
+    FROM discovered_videos
+    WHERE (local_poster_path IS NULL OR local_poster_path = '')
+      AND poster_status NOT IN ('failed', 'unavailable')
+    ORDER BY discovered_at DESC
+    LIMIT ?
+  `);
+
+  return stmt.all(limit);
+}
+
+/**
+ * Update video poster
+ */
+function updateVideoPoster(videoId, posterData) {
+  if (!db || !videoId) return false;
+
+  try {
+    if (dbType === 'mysql') {
+      return updateVideoPosterMySQL(videoId, posterData);
+    } else {
+      return updateVideoPosterSQLite(videoId, posterData);
+    }
+  } catch (error) {
+    console.error('Error updating video poster:', error.message);
+    return false;
+  }
+}
+
+/**
+ * Update video poster in MySQL
+ */
+function updateVideoPosterMySQL(videoId, posterData) {
+  return new Promise((resolve) => {
+    const sql = `
+      UPDATE discovered_videos
+      SET tmdb_id = ?,
+          local_poster_path = ?,
+          poster_status = ?,
+          poster_downloaded_at = NOW()
+      WHERE id = ?
+    `;
+
+    db.query(
+      sql,
+      [posterData.tmdb_id, posterData.local_poster_path, posterData.poster_status || 'downloaded', videoId],
+      (err) => {
+        if (err) {
+          console.error('MySQL poster update error:', err.message);
+          resolve(false);
+        } else {
+          resolve(true);
+        }
+      }
+    );
+  });
+}
+
+/**
+ * Update video poster in SQLite
+ */
+function updateVideoPosterSQLite(videoId, posterData) {
+  const stmt = db.prepare(`
+    UPDATE discovered_videos
+    SET tmdb_id = ?,
+        local_poster_path = ?,
+        poster_status = ?,
+        poster_downloaded_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `);
+
+  stmt.run(
+    posterData.tmdb_id,
+    posterData.local_poster_path,
+    posterData.poster_status || 'downloaded',
+    videoId
+  );
+
+  return true;
+}
+
+/**
+ * Update series poster
+ */
+function updateSeriesPoster(seriesId, posterData) {
+  if (!db || !seriesId) return false;
+
+  try {
+    if (dbType === 'mysql') {
+      return updateSeriesPosterMySQL(seriesId, posterData);
+    } else {
+      return updateSeriesPosterSQLite(seriesId, posterData);
+    }
+  } catch (error) {
+    console.error('Error updating series poster:', error.message);
+    return false;
+  }
+}
+
+/**
+ * Update series poster in MySQL
+ */
+function updateSeriesPosterMySQL(seriesId, posterData) {
+  return new Promise((resolve) => {
+    const sql = `
+      UPDATE video_series
+      SET tmdb_id = ?,
+          local_poster_path = ?,
+          backdrop_path = ?,
+          poster_status = ?,
+          poster_downloaded_at = NOW()
+      WHERE id = ?
+    `;
+
+    db.query(
+      sql,
+      [
+        posterData.tmdb_id,
+        posterData.local_poster_path,
+        posterData.backdrop_path || null,
+        posterData.poster_status || 'downloaded',
+        seriesId,
+      ],
+      (err) => {
+        if (err) {
+          console.error('MySQL series poster update error:', err.message);
+          resolve(false);
+        } else {
+          resolve(true);
+        }
+      }
+    );
+  });
+}
+
+/**
+ * Update series poster in SQLite
+ */
+function updateSeriesPosterSQLite(seriesId, posterData) {
+  const stmt = db.prepare(`
+    UPDATE video_series
+    SET tmdb_id = ?,
+        local_poster_path = ?,
+        backdrop_path = ?,
+        poster_status = ?,
+        poster_downloaded_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `);
+
+  stmt.run(
+    posterData.tmdb_id,
+    posterData.local_poster_path,
+    posterData.backdrop_path || null,
+    posterData.poster_status || 'downloaded',
+    seriesId
+  );
+
+  return true;
+}
+
+/**
+ * Reset poster status for failed/unavailable videos to allow retry
+ */
+function resetPosterStatus(includeUnavailable = false) {
+  if (!db) return 0;
+
+  try {
+    if (dbType === 'mysql') {
+      return resetPosterStatusMySQL(includeUnavailable);
+    } else {
+      return resetPosterStatusSQLite(includeUnavailable);
+    }
+  } catch (error) {
+    console.error('Error resetting poster status:', error.message);
+    return 0;
+  }
+}
+
+/**
+ * Reset poster status in MySQL
+ */
+function resetPosterStatusMySQL(includeUnavailable) {
+  return new Promise((resolve) => {
+    const statuses = includeUnavailable ? ['failed', 'unavailable'] : ['failed'];
+    const placeholders = statuses.map(() => '?').join(',');
+
+    const sql = `
+      UPDATE discovered_videos
+      SET poster_status = 'pending'
+      WHERE poster_status IN (${placeholders})
+    `;
+
+    db.query(sql, statuses, (err, result) => {
+      if (err) {
+        console.error('MySQL reset poster status error:', err.message);
+        resolve(0);
+      } else {
+        resolve(result.affectedRows || 0);
+      }
+    });
+  });
+}
+
+/**
+ * Reset poster status in SQLite
+ */
+function resetPosterStatusSQLite(includeUnavailable) {
+  const statuses = includeUnavailable ? ['failed', 'unavailable'] : ['failed'];
+  const placeholders = statuses.map(() => '?').join(',');
+
+  const stmt = db.prepare(`
+    UPDATE discovered_videos
+    SET poster_status = 'pending'
+    WHERE poster_status IN (${placeholders})
+  `);
+
+  const result = stmt.run(...statuses);
+  return result.changes || 0;
+}
+
 module.exports = {
   initDatabase,
   saveVideo,
@@ -1206,4 +1474,9 @@ module.exports = {
   updateSeriesCounts,
   getAllSeries,
   getSeriesWithEpisodes,
+  // Poster functions
+  getVideosWithoutPosters,
+  updateVideoPoster,
+  updateSeriesPoster,
+  resetPosterStatus,
 };
