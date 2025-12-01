@@ -3,19 +3,27 @@ const { extractTitle, extractYear } = require('../utils/titleExtractor');
 
 class FTPCrawler {
   constructor() {
-    this.videoExtensions = [
-      '.mp4',
-      '.mkv',
-      '.avi',
-      '.mov',
-      '.webm',
-      '.m4v',
-      '.mpg',
-      '.mpeg',
-      '.ogv',
-      '.flv',
-      '.wmv',
-    ];
+    // Load video extensions from environment or use defaults
+    const envExtensions = process.env.ALLOWED_VIDEO_EXTENSIONS;
+    this.videoExtensions = envExtensions
+      ? envExtensions.split(',').map(ext => ext.trim())
+      : [
+          '.mp4',
+          '.mkv',
+          '.avi',
+          '.mov',
+          '.webm',
+          '.m4v',
+          '.mpg',
+          '.mpeg',
+          '.ogv',
+          '.flv',
+          '.wmv',
+        ];
+
+    // Load file size limits from environment (in bytes)
+    this.minFileSize = parseInt(process.env.MIN_FILE_SIZE) || 0; // Default: no minimum
+    this.maxFileSize = parseInt(process.env.MAX_FILE_SIZE) || Infinity; // Default: no maximum
   }
 
   /**
@@ -92,6 +100,12 @@ class FTPCrawler {
             allFiles = allFiles.concat(subFiles);
           }
         } else if (item.isFile && this.isVideoFile(item.name)) {
+          // Check file size limits
+          if (item.size < this.minFileSize || item.size > this.maxFileSize) {
+            console.log(`⚠ Skipping ${item.name}: size ${this.formatSize(item.size)} outside limits (min: ${this.formatSize(this.minFileSize)}, max: ${this.formatSize(this.maxFileSize)})`);
+            continue;
+          }
+
           // Add video file to results
           const decodedName = this.decodeFilename(item.name);
           const cleanTitle = extractTitle(decodedName);

@@ -2,6 +2,7 @@ const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const ffmpeg = require('fluent-ffmpeg');
 const ffprobeStatic = require('ffprobe-static');
 
@@ -11,14 +12,18 @@ ffmpeg.setFfprobePath(ffprobeStatic.path);
 // Configuration
 const CONFIG = {
   maxProbeBytes: 2 * 1024 * 1024, // 2MB max download
-  minFileSize: 500 * 1024 * 1024, // 500MB minimum for movies
-  maxMovieFileSize: 3 * 1024 * 1024 * 1024, // 3GB maximum for movies
-  maxSeriesFileSize: 1.5 * 1024 * 1024 * 1024, // 1.5GB maximum for series
+  minFileSize: parseInt(process.env.MIN_FILE_SIZE) || 500 * 1024 * 1024, // Use env or default 500MB minimum for movies
+  maxMovieFileSize: parseInt(process.env.MAX_FILE_SIZE) || 3 * 1024 * 1024 * 1024, // Use env or default 3GB maximum for movies
+  maxSeriesFileSize: parseInt(process.env.MAX_FILE_SIZE) || 1.5 * 1024 * 1024 * 1024, // Use env or default 1.5GB maximum for series
   minDuration: 7200, // 2 hours in seconds
   maxDuration: 14400, // 4 hours in seconds
   timeout: 30000, // 30s timeout
   probeTimeout: 15000, // 15s ffprobe timeout
+  maxProbeAttempts: parseInt(process.env.PROBE_MAX_ATTEMPTS) || 2, // Max probe attempts before skipping
 };
+
+// In-memory tracking of probe failures (session-based, cleared on restart)
+const probeFailures = new Map(); // key: url hash, value: attempt count
 
 class Prober {
   /**
@@ -180,11 +185,34 @@ class Prober {
    */
   async probe(url, isSeries = false) {
     const fileType = isSeries ? 'series episode' : 'movie';
+
+    // Check probe failure history (in-memory)
+    const urlHash = crypto.createHash('md5').update(url).digest('hex');
+    const failureCount = probeFailures.get(urlHash) || 0;
+
+    if (failureCount >= CONFIG.maxProbeAttempts) {
+      console.log(`⚠ Skipping ${url.substring(url.lastIndexOf('/') + 1)}: Probe failed ${failureCount} times (limit: ${CONFIG.maxProbeAttempts})`);
+      return null; // Skip - don't probe, don't save
+    }
+
+    if (failureCount > 0) {
+      console.log(`⚠ Retry attempt ${failureCount + 1}/${CONFIG.maxProbeAttempts} for ${url.substring(url.lastIndexOf('/') + 1)}`);
+    }
+
     console.log(`Probing ${fileType}: ${url}`);
+
+    const recordFailure = () => {
+      probeFailures.set(urlHash, failureCount + 1);
+    };
+
+    const clearFailure = () => {
+      probeFailures.delete(urlHash);
+    };
 
     // Step 1: Get file info via HEAD
     const fileInfo = await this.getFileInfo(url);
     if (!fileInfo.success) {
+      recordFailure();
       return {
         success: false,
         error: `HEAD request failed: ${fileInfo.error}`,
@@ -222,6 +250,7 @@ class Prober {
     const urlProbe = await this.probeUrl(url);
     if (urlProbe.success && urlProbe.duration) {
       const meetsDuration = this.meetsDurationCriteria(urlProbe.duration);
+      clearFailure(); // Success - clear any previous failures
       return {
         success: true,
         contentLength: fileInfo.contentLength,
@@ -239,6 +268,7 @@ class Prober {
     console.log('URL probe failed, downloading partial file...');
     const download = await this.downloadPartial(url);
     if (!download.success) {
+      recordFailure();
       return {
         success: false,
         error: `Download failed: ${download.error}`,
@@ -253,6 +283,7 @@ class Prober {
 
       if (probeResult.success && probeResult.duration) {
         const meetsDuration = this.meetsDurationCriteria(probeResult.duration);
+        clearFailure(); // Success - clear any previous failures
         return {
           success: true,
           contentLength: fileInfo.contentLength,
@@ -269,7 +300,8 @@ class Prober {
         };
       }
 
-      // Duration couldn't be determined from partial
+      // Duration couldn't be determined from partial - this is a failure
+      recordFailure();
       return {
         success: true,
         contentLength: fileInfo.contentLength,

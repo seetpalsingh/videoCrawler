@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Findings - Video World</title>
     <link rel="stylesheet" href="components/header.css" />
+    <link rel="stylesheet" href="toast.css" />
     <style>
       * {
         margin: 0;
@@ -209,6 +210,30 @@
         display: flex;
         gap: 5px;
       }
+      .download-posters-btn {
+        background: #e50914;
+        color: #fff;
+        border: none;
+        padding: 12px 24px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 600;
+        transition: all 0.2s;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .download-posters-btn:hover:not(:disabled) {
+        background: #f40612;
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(229, 9, 20, 0.4);
+      }
+      .download-posters-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+        transform: none;
+      }
     </style>
   </head>
   <body>
@@ -236,7 +261,12 @@
     </header>
 
     <main>
-      <h1>Discovered Videos</h1>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+        <h1 style="margin-bottom: 0;">Discovered Videos</h1>
+        <button id="downloadPostersBtn" class="download-posters-btn" title="Download posters for videos without them (batch of 10)">
+          📥 Download Posters
+        </button>
+      </div>
       <div class="stats" id="stats" style="display: none">
         <div class="stat-card">
           <div class="stat-value" id="totalVideos">0</div>
@@ -267,6 +297,7 @@
       </div>
     </main>
 
+    <script src="toast.js"></script>
     <script>
       const API_BASE_URL = 'http://localhost:3000';
       const ITEMS_PER_PAGE = 50;
@@ -409,9 +440,15 @@
           // Subtitles badge
           const subtitlesBadge = video.hasSubtitles ? '<span class="subtitles-badge">CC</span>' : '';
 
+          // Check if video has a poster
+          const posterStyle = video.local_poster_path
+            ? `background-image: url('${video.local_poster_path}'); background-size: cover; background-position: center;`
+            : '';
+          const posterIcon = video.local_poster_path ? '' : '<span class="icon">🎬</span>';
+
           card.innerHTML = `
-                    <div class="video-poster">
-                        <span class="icon">🎬</span>
+                    <div class="video-poster" style="${posterStyle}">
+                        ${posterIcon}
                         ${video.year ? `<span class="year-badge">${video.year}</span>` : ''}
                         <span class="format-badge">${format}</span>
                         ${languageBadge}
@@ -435,6 +472,82 @@
       // Initialize - load page from URL or default to page 1
       const initialPage = getPageFromURL();
       loadVideos(initialPage);
+
+      // Poster Download Button Handler
+      const downloadPostersBtn = document.getElementById('downloadPostersBtn');
+      let reloadInterval = null;
+
+      if (downloadPostersBtn) {
+        downloadPostersBtn.addEventListener('click', async () => {
+          try {
+            // Disable button and show loading state
+            downloadPostersBtn.disabled = true;
+            downloadPostersBtn.textContent = '⏳ Downloading...';
+
+            toast.info('Starting poster download (batch of 10)...', 3000);
+
+            // Call the poster retry API with batch size of 10
+            const response = await fetch(`${API_BASE_URL}/api/posters/retry-failed`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                retryUnavailable: false,
+                batchSize: 10
+              })
+            });
+
+            const result = await response.json();
+
+            if (result.success) {
+              if (result.count > 0) {
+                toast.success(`Downloading posters for ${result.count} videos. Auto-reloading every minute...`, 5000);
+
+                // Start auto-reload interval (every 60 seconds)
+                reloadInterval = setInterval(async () => {
+                  try {
+                    // Check download status
+                    const statusResponse = await fetch(`${API_BASE_URL}/api/posters/status`);
+                    const statusData = await statusResponse.json();
+
+                    if (!statusData.inProgress) {
+                      // Download complete, stop auto-reload
+                      clearInterval(reloadInterval);
+                      reloadInterval = null;
+                      downloadPostersBtn.disabled = false;
+                      downloadPostersBtn.textContent = '📥 Download Posters';
+                      toast.success('Poster download complete!', 3000);
+                    }
+
+                    // Reload videos to show updated posters
+                    loadVideos(currentPage);
+                  } catch (error) {
+                    console.error('Status check error:', error);
+                  }
+                }, 60000); // 60 seconds
+
+                // Also do an initial reload after 60 seconds
+                setTimeout(() => {
+                  loadVideos(currentPage);
+                }, 60000);
+              } else {
+                toast.info('All videos already have posters!', 3000);
+                downloadPostersBtn.disabled = false;
+                downloadPostersBtn.textContent = '📥 Download Posters';
+              }
+            } else {
+              // Error: download already in progress or other error
+              toast.error(`Failed: ${result.error}`, 5000);
+              downloadPostersBtn.disabled = false;
+              downloadPostersBtn.textContent = '📥 Download Posters';
+            }
+          } catch (error) {
+            console.error('Poster download error:', error);
+            toast.error('Failed to start poster download', 5000);
+            downloadPostersBtn.disabled = false;
+            downloadPostersBtn.textContent = '📥 Download Posters';
+          }
+        });
+      }
     </script>
   </body>
 </html>

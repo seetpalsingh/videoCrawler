@@ -9,19 +9,27 @@ const db = require('./database');
 
 class HTTPCrawler {
   constructor(options = {}) {
-    this.videoExtensions = [
-      '.mp4',
-      '.mkv',
-      '.avi',
-      '.mov',
-      '.webm',
-      '.m4v',
-      '.mpg',
-      '.mpeg',
-      '.ogv',
-      '.flv',
-      '.wmv',
-    ];
+    // Load video extensions from environment or use defaults
+    const envExtensions = process.env.ALLOWED_VIDEO_EXTENSIONS;
+    this.videoExtensions = envExtensions
+      ? envExtensions.split(',').map(ext => ext.trim())
+      : [
+          '.mp4',
+          '.mkv',
+          '.avi',
+          '.mov',
+          '.webm',
+          '.m4v',
+          '.mpg',
+          '.mpeg',
+          '.ogv',
+          '.flv',
+          '.wmv',
+        ];
+
+    // Load file size limits from environment (in bytes)
+    this.minFileSize = parseInt(process.env.MIN_FILE_SIZE) || 0; // Default: no minimum
+    this.maxFileSize = parseInt(process.env.MAX_FILE_SIZE) || Infinity; // Default: no maximum
     this.imageExtensions = [
       '.jpg',
       '.jpeg',
@@ -407,6 +415,12 @@ class HTTPCrawler {
             const size = await this.getFileSize(link);
             videoData.size = size;
             videoData.sizeFormatted = this.formatSize(size);
+          }
+
+          // Check file size limits
+          if (videoData.size && (videoData.size < this.minFileSize || videoData.size > this.maxFileSize)) {
+            console.log(`⚠ Skipping ${link}: size ${videoData.sizeFormatted} outside limits (min: ${this.formatSize(this.minFileSize)}, max: ${this.formatSize(this.maxFileSize)})`);
+            continue;
           }
 
           this.foundVideos.push(videoData);

@@ -1,0 +1,28 @@
+services:
+  app:
+    environment:
+      - NODE_ENV=development
+    volumes:
+      # Mount source code for live updates
+      - ./server.js:/app/server.js
+      - ./services:/app/services
+      - ./public:/app/public
+      - ./download-posters.js:/app/download-posters.js
+      - ./download-posters-manual.js:/app/download-posters-manual.js
+      - ./migrate-schema.js:/app/migrate-schema.js
+      - ./package.json:/app/package.json
+
+      # Preserve node_modules from container (don't overwrite with host)
+      - /app/node_modules
+
+      # Persist data directory for development
+      - ./data:/app/data
+    command: >
+      /bin/sh -c "
+      npm install &&
+      echo '🔄 Running database migrations...' &&
+      npm run db:migrate:force &&
+      echo '✅ Migrations completed successfully' &&
+      echo '🚀 Starting Node.js server in DEVELOPMENT mode with nodemon (hot reload)...' &&
+      npm run dev
+      "

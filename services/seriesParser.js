@@ -48,14 +48,56 @@ class SeriesParser {
   }
 
   /**
+   * Extract clean series name from title field
+   * Title format: "Series Name S01 E05 Extra Info"
+   */
+  extractSeriesNameFromTitle(title) {
+    if (!title) return null;
+
+    // Remove episode patterns to get just the series name
+    let seriesName = title
+      // Remove S##E## or S## E## patterns
+      .replace(/\s*S\d+\s*E\d+.*$/i, '')
+      .replace(/\s*S\d+\s+E\d+.*$/i, '')
+      // Remove ##x## patterns (1x05)
+      .replace(/\s*\d+x\d+.*$/i, '')
+      // Remove "Season X Episode Y" patterns
+      .replace(/\s*Season\s+\d+.*$/i, '')
+      // Remove "Episode X" or "Ep X" patterns
+      .replace(/\s*Ep?(isode)?\s*\d+.*$/i, '')
+      // Remove quality/language/format indicators
+      .replace(/\s*(Hindi|English|Tamil|Telugu|Dubbed|ESub|SSub).*$/i, '')
+      .replace(/\s*(720p|1080p|480p|2160p|4K).*$/i, '')
+      .replace(/\s*(WEBRip|HDTS|BluRay|DVDRip|WEB-DL).*$/i, '')
+      .replace(/\s*(x264|x265|HEVC|H\.?264|H\.?265).*$/i, '')
+      // Remove years
+      .replace(/\s*\(?\d{4}\)?.*$/i, '')
+      // Remove common tags
+      .replace(/\s*\[.*?\].*$/i, '')
+      // Clean up extra spaces
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    return seriesName || null;
+  }
+
+  /**
    * Detect episode pattern in filename
    */
   detectEpisodePattern(filename) {
+    // Decode URL-encoded filenames (e.g., %20 -> space)
+    let decodedFilename = filename;
+    try {
+      decodedFilename = decodeURIComponent(filename);
+    } catch (e) {
+      // If decoding fails, use original filename
+    }
+
     // First check if filename contains quality/codec indicators that should be excluded
     for (const excludePattern of this.excludePatterns) {
-      if (excludePattern.test(filename)) {
+      if (excludePattern.test(decodedFilename)) {
         // Check if the match would conflict with episode pattern
-        const hasConflict = this.checkExcludeConflict(filename);
+        const hasConflict = this.checkExcludeConflict(decodedFilename);
         if (hasConflict) {
           return null; // Don't treat as episode if it contains quality/codec markers
         }
@@ -63,7 +105,7 @@ class SeriesParser {
     }
 
     for (const { regex, type } of this.episodePatterns) {
-      const match = filename.match(regex);
+      const match = decodedFilename.match(regex);
       if (match) {
         // Additional validation: don't match if the pattern is part of quality indicators
         const matchedText = match[0];

@@ -23,6 +23,14 @@ let dbEnabled = false;
 // Track active crawlers for time prompt responses
 const activeCrawlers = new Map();
 
+// Track manual poster download state (for retry-failed API only)
+const manualPosterDownloadState = {
+  inProgress: false,
+  startedAt: null,
+  processedCount: 0,
+  totalCount: 0
+};
+
 /**
  * Automatic Poster Download for Crawled Videos
  * Downloads posters for videos discovered during the crawl
@@ -574,6 +582,15 @@ app.post('/api/posters/retry-failed', async (req, res) => {
       return res.status(503).json({ success: false, error: 'Database not available' });
     }
 
+    // Check if manual download is already in progress
+    if (manualPosterDownloadState.inProgress) {
+      return res.status(409).json({
+        success: false,
+        error: 'Poster download already in progress',
+        startedAt: manualPosterDownloadState.startedAt
+      });
+    }
+
     const { retryUnavailable = false } = req.body;
 
     // Reset failed/unavailable videos to pending status for retry
@@ -587,11 +604,25 @@ app.post('/api/posters/retry-failed', async (req, res) => {
       });
     }
 
+    // Set download state
+    manualPosterDownloadState.inProgress = true;
+    manualPosterDownloadState.startedAt = new Date();
+    manualPosterDownloadState.totalCount = resetCount;
+    manualPosterDownloadState.processedCount = 0;
+
     // Trigger poster download in background
     const { downloadPosters } = require('./download-posters');
-    downloadPosters().catch(err => {
-      console.error('Manual retry poster download failed:', err);
-    });
+    downloadPosters()
+      .catch(err => {
+        console.error('Manual retry poster download failed:', err);
+      })
+      .finally(() => {
+        // Clear state when download completes
+        manualPosterDownloadState.inProgress = false;
+        manualPosterDownloadState.startedAt = null;
+        manualPosterDownloadState.processedCount = 0;
+        manualPosterDownloadState.totalCount = 0;
+      });
 
     res.json({
       success: true,
@@ -603,6 +634,20 @@ app.post('/api/posters/retry-failed', async (req, res) => {
     console.error('Retry failed posters error:', error);
     res.status(500).json({ success: false, error: error.message });
   }
+});
+
+/**
+ * GET /api/posters/status
+ * Get current manual poster download status
+ */
+app.get('/api/posters/status', (req, res) => {
+  res.json({
+    success: true,
+    inProgress: manualPosterDownloadState.inProgress,
+    startedAt: manualPosterDownloadState.startedAt,
+    processedCount: manualPosterDownloadState.processedCount,
+    totalCount: manualPosterDownloadState.totalCount
+  });
 });
 
 /**

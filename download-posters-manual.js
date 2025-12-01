@@ -8,7 +8,10 @@
 require('dotenv').config({ override: true });
 const db = require('./services/database');
 const tmdbService = require('./services/tmdbService');
-const seriesParser = require('./services/seriesParser');
+const SeriesParser = require('./services/seriesParser');
+
+// Create seriesParser instance
+const seriesParser = new SeriesParser();
 
 /**
  * Download posters for specific video IDs
@@ -26,27 +29,28 @@ async function downloadPostersForVideos(videoIds) {
 
   for (const videoId of videoIds) {
     try {
-      // Get video from database
-      const videos = await db.getVideos({ limit: 1000 }); // Adjust if needed
+      // Get video from database (fetch more to ensure we find the specific ID)
+      const videos = await db.getVideosWithoutPosters(5000);
       const video = videos.find(v => v.id === videoId);
 
       if (!video) {
-        console.log(`⚠️  Video ID ${videoId} not found in database`);
+        console.log(`⚠️  Video ID ${videoId} not found in database or already has poster`);
         continue;
       }
 
       console.log(`\n[Video ${videoId}] Processing: ${video.title || video.raw_name}`);
 
       // Detect if series or movie
-      const episodeInfo = seriesParser.parseEpisodeInfo(video.raw_name, video.file_url);
+      const episodeInfo = seriesParser.parseEpisodeInfo(video.raw_name, null, video.file_url);
       let tmdbData = null;
       let type = 'movie';
 
       if (episodeInfo) {
-        // TV Series
+        // TV Series - extract clean name from title field first, fallback to path-based extraction
         type = 'series';
-        console.log(`   📺 Searching TV: "${episodeInfo.seriesName}"`);
-        tmdbData = await tmdbService.searchTVShow(episodeInfo.seriesName, video.year);
+        const seriesName = seriesParser.extractSeriesNameFromTitle(video.title) || episodeInfo.seriesName;
+        console.log(`   📺 Searching TV: "${seriesName}"`);
+        tmdbData = await tmdbService.searchTVShow(seriesName, video.year);
       } else {
         // Movie
         console.log(`   🎬 Searching Movie: "${video.title}" ${video.year || ''}`);
@@ -119,13 +123,20 @@ async function downloadPostersByCriteria(criteria = {}) {
   console.log('Criteria:', JSON.stringify(criteria, null, 2));
   console.log();
 
-  // Get videos matching criteria
-  const allVideos = await db.getVideos({ limit: 10000 });
-  let videos = allVideos;
+  // Get videos without posters (uses optimized query with poster columns)
+  const limit = criteria.limit || 1000;
+  let videos = await db.getVideosWithoutPosters(limit);
 
-  // Apply filters
+  // Apply additional filters if specified
   if (criteria.domain) {
-    videos = videos.filter(v => v.domain === criteria.domain);
+    videos = videos.filter(v => {
+      try {
+        const url = new URL(v.file_url);
+        return url.hostname === criteria.domain;
+      } catch {
+        return false;
+      }
+    });
   }
   if (criteria.year) {
     videos = videos.filter(v => v.year === criteria.year);
@@ -133,13 +144,6 @@ async function downloadPostersByCriteria(criteria = {}) {
   if (criteria.limit) {
     videos = videos.slice(0, criteria.limit);
   }
-
-  // Filter to only videos without posters
-  videos = videos.filter(v =>
-    !v.local_poster_path &&
-    v.poster_status !== 'failed' &&
-    v.poster_status !== 'unavailable'
-  );
 
   console.log(`Found ${videos.length} videos matching criteria without posters`);
   console.log();
@@ -156,6 +160,12 @@ async function downloadPostersByCriteria(criteria = {}) {
 
 // CLI Interface
 async function main() {
+  // Initialize database
+  db.initDatabase();
+
+  // Wait for database connection to establish
+  await new Promise(resolve => setTimeout(resolve, 1000));
+
   const args = process.argv.slice(2);
 
   if (args.length === 0) {

@@ -134,6 +134,9 @@ const migrations = [
         duration_human VARCHAR(50),
         probe_method VARCHAR(50),
         bytes_downloaded INT DEFAULT 0,
+        language_code VARCHAR(10),
+        languages TEXT,
+        has_subtitles TINYINT(1) DEFAULT 0,
         tmdb_id VARCHAR(50),
         local_poster_path VARCHAR(500),
         poster_status VARCHAR(50) DEFAULT 'pending',
@@ -167,6 +170,9 @@ const migrations = [
         duration_human TEXT,
         probe_method TEXT,
         bytes_downloaded INTEGER DEFAULT 0,
+        language_code TEXT,
+        languages TEXT,
+        has_subtitles INTEGER DEFAULT 0,
         tmdb_id TEXT,
         local_poster_path TEXT,
         poster_status TEXT DEFAULT 'pending',
@@ -181,6 +187,60 @@ const migrations = [
       CREATE INDEX IF NOT EXISTS idx_videos_source_hash ON discovered_videos(source_url_hash);
       CREATE INDEX IF NOT EXISTS idx_videos_tmdb ON discovered_videos(tmdb_id);
       CREATE INDEX IF NOT EXISTS idx_videos_poster_status ON discovered_videos(poster_status);
+    `
+  },
+  {
+    name: 'Add language columns to discovered_videos (if missing)',
+    mysql: `
+      -- Add language_code column if it doesn't exist
+      SET @query = (
+        SELECT IF(
+          (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+           WHERE table_schema = DATABASE()
+           AND table_name = 'discovered_videos'
+           AND column_name = 'language_code') = 0,
+          'ALTER TABLE discovered_videos ADD COLUMN language_code VARCHAR(10) AFTER bytes_downloaded',
+          'SELECT "language_code already exists"'
+        )
+      );
+      PREPARE stmt FROM @query;
+      EXECUTE stmt;
+      DEALLOCATE PREPARE stmt;
+
+      -- Add languages column if it doesn't exist
+      SET @query = (
+        SELECT IF(
+          (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+           WHERE table_schema = DATABASE()
+           AND table_name = 'discovered_videos'
+           AND column_name = 'languages') = 0,
+          'ALTER TABLE discovered_videos ADD COLUMN languages TEXT AFTER language_code',
+          'SELECT "languages already exists"'
+        )
+      );
+      PREPARE stmt FROM @query;
+      EXECUTE stmt;
+      DEALLOCATE PREPARE stmt;
+
+      -- Add has_subtitles column if it doesn't exist
+      SET @query = (
+        SELECT IF(
+          (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+           WHERE table_schema = DATABASE()
+           AND table_name = 'discovered_videos'
+           AND column_name = 'has_subtitles') = 0,
+          'ALTER TABLE discovered_videos ADD COLUMN has_subtitles TINYINT(1) DEFAULT 0 AFTER languages',
+          'SELECT "has_subtitles already exists"'
+        )
+      );
+      PREPARE stmt FROM @query;
+      EXECUTE stmt;
+      DEALLOCATE PREPARE stmt;
+    `,
+    sqlite: `
+      -- SQLite: Check and add columns if they don't exist
+      -- This will fail silently if columns already exist
+      SELECT 1;
     `
   },
   {
@@ -204,8 +264,10 @@ const migrations = [
       CREATE TABLE IF NOT EXISTS video_series (
         id INT AUTO_INCREMENT PRIMARY KEY,
         series_name VARCHAR(500) NOT NULL,
+        series_slug VARCHAR(500) UNIQUE,
         series_hash VARCHAR(64) UNIQUE,
         total_episodes INT DEFAULT 0,
+        total_seasons INT DEFAULT 0,
         seasons TEXT,
         episodes TEXT,
         tmdb_id VARCHAR(50),
@@ -213,10 +275,12 @@ const migrations = [
         backdrop_path VARCHAR(500),
         poster_status VARCHAR(50) DEFAULT 'pending',
         poster_downloaded_at DATETIME,
+        discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         first_seen DATETIME DEFAULT NULL,
         last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         INDEX idx_series_hash (series_hash),
-        INDEX idx_series_name (series_name),
+        INDEX idx_series_name (series_name(255)),
+        INDEX idx_series_slug (series_slug(255)),
         INDEX idx_tmdb_id (tmdb_id),
         INDEX idx_poster_status (poster_status)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -225,8 +289,10 @@ const migrations = [
       CREATE TABLE IF NOT EXISTS video_series (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         series_name TEXT NOT NULL,
+        series_slug TEXT UNIQUE,
         series_hash TEXT UNIQUE,
         total_episodes INTEGER DEFAULT 0,
+        total_seasons INTEGER DEFAULT 0,
         seasons TEXT,
         episodes TEXT,
         tmdb_id TEXT,
@@ -234,13 +300,68 @@ const migrations = [
         backdrop_path TEXT,
         poster_status TEXT DEFAULT 'pending',
         poster_downloaded_at DATETIME,
+        discovered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         first_seen DATETIME DEFAULT CURRENT_TIMESTAMP,
         last_updated DATETIME DEFAULT CURRENT_TIMESTAMP
       );
       CREATE INDEX IF NOT EXISTS idx_series_hash ON video_series(series_hash);
       CREATE INDEX IF NOT EXISTS idx_series_name ON video_series(series_name);
+      CREATE INDEX IF NOT EXISTS idx_series_slug ON video_series(series_slug);
       CREATE INDEX IF NOT EXISTS idx_series_tmdb ON video_series(tmdb_id);
       CREATE INDEX IF NOT EXISTS idx_series_poster_status ON video_series(poster_status);
+    `
+  },
+  {
+    name: 'Create video_episodes table',
+    mysql: `
+      CREATE TABLE IF NOT EXISTS video_episodes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        series_id INT NOT NULL,
+        video_id INT,
+        season_number INT,
+        episode_number INT,
+        episode_title VARCHAR(500),
+        detected_pattern VARCHAR(100),
+        url TEXT,
+        raw_name VARCHAR(500),
+        size_formatted VARCHAR(50),
+        duration_seconds DECIMAL(10,2),
+        duration_human VARCHAR(50),
+        language_code VARCHAR(10),
+        languages TEXT,
+        has_subtitles TINYINT(1) DEFAULT 0,
+        FOREIGN KEY (series_id) REFERENCES video_series(id) ON DELETE CASCADE,
+        UNIQUE KEY unique_episode (series_id, season_number, episode_number),
+        INDEX idx_episodes_series (series_id),
+        INDEX idx_episodes_video (video_id),
+        INDEX idx_episodes_season (season_number),
+        INDEX idx_episodes_episode (episode_number)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `,
+    sqlite: `
+      CREATE TABLE IF NOT EXISTS video_episodes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        series_id INTEGER NOT NULL,
+        video_id INTEGER,
+        season_number INTEGER,
+        episode_number INTEGER,
+        episode_title TEXT,
+        detected_pattern TEXT,
+        url TEXT,
+        raw_name TEXT,
+        size_formatted TEXT,
+        duration_seconds REAL,
+        duration_human TEXT,
+        language_code TEXT,
+        languages TEXT,
+        has_subtitles INTEGER DEFAULT 0,
+        FOREIGN KEY (series_id) REFERENCES video_series(id) ON DELETE CASCADE,
+        UNIQUE(series_id, season_number, episode_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_episodes_series ON video_episodes(series_id);
+      CREATE INDEX IF NOT EXISTS idx_episodes_video ON video_episodes(video_id);
+      CREATE INDEX IF NOT EXISTS idx_episodes_season ON video_episodes(season_number);
+      CREATE INDEX IF NOT EXISTS idx_episodes_episode ON video_episodes(episode_number);
     `
   },
   {

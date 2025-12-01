@@ -3,7 +3,10 @@
 require('dotenv').config({ override: true });
 const db = require('./services/database');
 const tmdbService = require('./services/tmdbService');
-const seriesParser = require('./services/seriesParser');
+const SeriesParser = require('./services/seriesParser');
+
+// Create seriesParser instance
+const seriesParser = new SeriesParser();
 
 /**
  * Download and save TMDB posters for all videos without local posters
@@ -59,6 +62,7 @@ async function downloadPosters() {
       // Detect if video is series or movie
       const episodeInfo = seriesParser.parseEpisodeInfo(
         video.raw_name,
+        null,
         video.file_url
       );
 
@@ -66,10 +70,11 @@ async function downloadPosters() {
       let type = 'movie';
 
       if (episodeInfo) {
-        // TV Series
+        // TV Series - extract clean name from title field first, fallback to path-based extraction
         type = 'series';
-        console.log(`[${processed}/${videos.length}] 📺 Searching TV: "${episodeInfo.seriesName}"`);
-        tmdbData = await tmdbService.searchTVShow(episodeInfo.seriesName, video.year);
+        const seriesName = seriesParser.extractSeriesNameFromTitle(video.title) || episodeInfo.seriesName;
+        console.log(`[${processed}/${videos.length}] 📺 Searching TV: "${seriesName}"`);
+        tmdbData = await tmdbService.searchTVShow(seriesName, video.year);
       } else {
         // Movie
         console.log(`[${processed}/${videos.length}] 🎬 Searching Movie: "${video.title}" ${video.year || ''}`);

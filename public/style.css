@@ -85,6 +85,29 @@ header h1 {
   cursor: not-allowed;
 }
 
+.btn-secondary {
+  padding: 8px 16px;
+  background: #16213e;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #1e2a4a;
+  border-color: #667eea;
+  color: #667eea;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .btn-stop {
   background: #ef4444 !important;
 }
