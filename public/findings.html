@@ -491,7 +491,7 @@
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                retryUnavailable: false,
+                retryUnavailable: true,  // Also retry videos marked as unavailable
                 batchSize: 10
               })
             });

@@ -24,7 +24,7 @@
     "docker:dev:down": "docker-compose -f docker-compose.yml -f docker-compose.dev.yml down",
     "docker:prod": "docker-compose up --build -d",
     "docker:clean": "docker-compose down -v --remove-orphans && docker-compose rm -f",
-    "docker:reset": "npm run docker:clean && docker compose build --no-cache && docker compose up --force-recreate -d"
+    "docker:reset": "npm run docker:clean && docker compose build --no-cache"
   },
   "keywords": [
     "ftp",

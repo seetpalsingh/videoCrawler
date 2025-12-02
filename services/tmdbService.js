@@ -1,4 +1,5 @@
 const axios = require('axios');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 require('dotenv').config();
@@ -13,6 +14,13 @@ class TMDBService {
     if (!this.apiKey) {
       console.warn('⚠️  TMDB_API_KEY not found in environment variables');
     }
+
+    // Create HTTPS agent with keep-alive disabled for better Docker network compatibility
+    this.httpsAgent = new https.Agent({
+      keepAlive: false,
+      maxSockets: 50,
+      timeout: 10000
+    });
 
     // Rate limiting: TMDB free tier = 40 requests/10 seconds
     this.requestCount = 0;
@@ -101,7 +109,8 @@ class TMDBService {
 
     const response = await axios.get(`${this.apiBaseUrl}${endpoint}`, {
       params,
-      timeout: 10000
+      timeout: 10000,
+      httpsAgent: this.httpsAgent
     });
 
     return response;
@@ -160,7 +169,8 @@ class TMDBService {
     try {
       const response = await axios.get(`${this.apiBaseUrl}/configuration`, {
         params: { api_key: this.apiKey },
-        timeout: 5000
+        timeout: 5000,
+        httpsAgent: this.httpsAgent
       });
       return response.status === 200;
     } catch (error) {
@@ -198,7 +208,8 @@ class TMDBService {
       const response = await axios.get(posterUrl, {
         responseType: 'arraybuffer',
         timeout: 10000,
-        maxContentLength: 10 * 1024 * 1024 // 10MB max
+        maxContentLength: 10 * 1024 * 1024, // 10MB max
+        httpsAgent: this.httpsAgent
       });
 
       // Save to file

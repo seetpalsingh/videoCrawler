@@ -297,7 +297,7 @@ app.get('/api/crawl/stream', async (req, res) => {
         try {
           const seriesParser = new SeriesParser();
           const allVideos = await db.getVideos({ limit: 1000, offset: 0 });
-          const savedVideo = allVideos.find(v => v.url === video.url);
+          const savedVideo = allVideos.find((v) => v.url === video.url);
           if (savedVideo) {
             await seriesParser.processVideo(savedVideo);
           }
@@ -596,10 +596,14 @@ app.post('/api/posters/retry-failed', async (req, res) => {
     // Reset failed/unavailable videos to pending status for retry
     const resetCount = await db.resetPosterStatus(retryUnavailable);
 
-    if (resetCount === 0) {
+    // Check if there are any videos without posters (including already pending ones)
+    const videosWithoutPosters = await db.getVideosWithoutPosters(1000);
+    const totalCount = videosWithoutPosters.length;
+
+    if (totalCount === 0) {
       return res.json({
         success: true,
-        message: 'No failed/unavailable posters to retry',
+        message: 'All videos already have posters!',
         count: 0,
       });
     }
@@ -607,13 +611,13 @@ app.post('/api/posters/retry-failed', async (req, res) => {
     // Set download state
     manualPosterDownloadState.inProgress = true;
     manualPosterDownloadState.startedAt = new Date();
-    manualPosterDownloadState.totalCount = resetCount;
+    manualPosterDownloadState.totalCount = totalCount;
     manualPosterDownloadState.processedCount = 0;
 
     // Trigger poster download in background
     const { downloadPosters } = require('./download-posters');
     downloadPosters()
-      .catch(err => {
+      .catch((err) => {
         console.error('Manual retry poster download failed:', err);
       })
       .finally(() => {

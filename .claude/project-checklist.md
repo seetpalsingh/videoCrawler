@@ -15,6 +15,7 @@ Did you change...
 ├─ Database Schema?          → See "Database Changes"
 ├─ API Endpoints?            → See "API Changes"
 ├─ Environment Variables?    → See "Configuration Changes"
+├─ Docker Configuration?     → See "Docker Changes"
 ├─ New Feature/Functionality? → See "Feature Changes"
 ├─ File Structure?           → See "File Structure Changes"
 └─ Bug Fix Only?             → See "Bug Fixes"
@@ -111,12 +112,20 @@ Did you change...
   - Add comments explaining each variable
   - Indicate which are required vs optional
 
+- [ ] **`docker-compose.yml`** - CRITICAL: Add to Docker environment
+  - Add new variable to `app` service `environment` section
+  - Maintain alphabetical or logical grouping
+  - Add inline comment explaining purpose
+  - Use same default value as `.env.example`
+  - Consider if variable needed in other services (mysql, phpmyadmin)
+
 - [ ] **README files** - Document configuration
   - Main `README.md` setup section
   - Feature-specific README configuration sections
   - Explain what each variable controls
   - Provide example values
   - Note any dependencies between variables
+  - Document Docker-specific configuration if different
 
 - [ ] **`server.js` or service files** - Use new config
   - Read from `process.env.VARIABLE_NAME`
@@ -128,7 +137,60 @@ Did you change...
 
 ---
 
-## 4. Feature Changes
+## 4. Docker Changes
+
+**Triggers**: Changes to Docker configuration, container setup, or deployment
+
+### Required Updates:
+
+- [ ] **`docker-compose.yml`** - Update service configuration
+  - Add/modify environment variables in `environment` section
+  - Update ports if service ports changed
+  - Update volumes if new directories need persistence
+  - Update healthchecks if database/service behavior changed
+  - Update depends_on if service dependencies changed
+  - Add inline comments for complex configurations
+
+- [ ] **`Dockerfile`** - Update build configuration
+  - Update base image version if needed
+  - Add new system dependencies (RUN apk add...)
+  - Update NODE_ENV handling if environment logic changed
+  - Update EXPOSE if port changed
+  - Update CMD if startup command changed
+
+- [ ] **`docker-start.sh`** - Update startup script (if exists)
+  - Add initialization steps if needed
+  - Update environment variable validation
+  - Add database migration calls if needed
+  - Update health check logic
+
+- [ ] **`.dockerignore`** - Update if needed
+  - Exclude new build artifacts
+  - Exclude new development files
+  - Keep image size minimal
+
+- [ ] **README files** - Update Docker documentation
+  - Main `README.md` Docker section
+  - Update docker-compose commands if changed
+  - Document new environment variables
+  - Update port mappings documentation
+  - Add troubleshooting for Docker-specific issues
+
+- [ ] **`.env.example`** - Sync with docker-compose.yml
+  - Ensure all Docker environment variables are documented
+  - Note which variables are Docker-specific
+  - Document default values used in docker-compose.yml
+
+- [ ] **Test Docker build** - Verify changes work
+  - Run `npm run docker:clean` to clean old containers
+  - Run `npm run docker:prod` or `docker:dev` to test build
+  - Verify all services start correctly
+  - Test application functionality in containers
+  - Check logs: `docker-compose logs app`
+
+---
+
+## 5. Feature Changes
 
 **Triggers**: New functionality, changed behavior, new services/modules
 
@@ -166,7 +228,7 @@ Did you change...
 
 ---
 
-## 5. File Structure Changes
+## 6. File Structure Changes
 
 **Triggers**: New directories, moved files, renamed files, new services
 
@@ -194,7 +256,7 @@ Did you change...
 
 ---
 
-## 6. Bug Fixes
+## 7. Bug Fixes
 
 **Triggers**: Code changes that fix bugs without adding features
 
@@ -222,7 +284,7 @@ Did you change...
 
 ---
 
-## 7. Special Cases
+## 8. Special Cases
 
 ### Adding a new service/module
 
@@ -274,7 +336,8 @@ Before committing any changes:
 | **New DB Table** | schema.sql, database.js, migration script | PROJECT_PLAN, feature README | Main README |
 | **New DB Column** | schema.sql, database.js, migration script | Feature README, PROJECT_PLAN | Main README |
 | **New API Endpoint** | server.js, API docs | PROJECT_PLAN, feature README | Postman tests |
-| **New ENV Variable** | .env, .env.example, README | Feature README, PROJECT_PLAN | - |
+| **New ENV Variable** | .env, .env.example, docker-compose.yml, README | Feature README, PROJECT_PLAN | - |
+| **Docker Config Change** | docker-compose.yml or Dockerfile | README Docker section, .env.example | docker-start.sh |
 | **New Feature** | Implementation files, PROJECT_PLAN | Feature README, main README | .env for config |
 | **New Directory** | File structure docs | PROJECT_PLAN | README |
 | **Bug Fix** | Code + comments | Tests | README if user-facing |
@@ -304,6 +367,9 @@ Before committing any changes:
 ## Common Mistakes to Avoid
 
 - Updating `.env` but forgetting `.env.example`
+- **Adding environment variables but forgetting `docker-compose.yml`**
+- **Changing Docker configuration without testing Docker build**
+- **Not syncing environment variables between .env.example and docker-compose.yml**
 - Adding database columns without updating `schema.sql`
 - Creating new tables without migration script
 - Changing API response format without updating docs
@@ -313,6 +379,8 @@ Before committing any changes:
 - Moving files without updating imports
 - Changing behavior without updating README troubleshooting
 - Adding dependencies without documenting why
+- **Modifying ports without updating both Dockerfile EXPOSE and docker-compose.yml ports**
+- **Adding new directories without updating docker-compose.yml volumes (if persistence needed)**
 
 ---
 

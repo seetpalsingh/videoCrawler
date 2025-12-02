@@ -1,5 +1,11 @@
 FROM node:20-alpine
 
+# Install CA certificates and OpenSSL for HTTPS requests
+RUN apk add --no-cache \
+    ca-certificates \
+    openssl \
+    && update-ca-certificates
+
 WORKDIR /app
 
 # Install dependencies first (better caching)

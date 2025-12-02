@@ -1,3 +1,36 @@
+require('dotenv').config();
+
+/**
+ * Remove custom words from title based on TITLE_REMOVE_WORDS env variable
+ * @param {string} title - The title to clean
+ * @returns {string} Title with custom words removed
+ */
+function removeCustomWords(title) {
+  const wordsToRemove = process.env.TITLE_REMOVE_WORDS;
+
+  if (!wordsToRemove) {
+    return title;
+  }
+
+  // Split by comma and trim whitespace
+  const words = wordsToRemove
+    .split(',')
+    .map((w) => w.trim())
+    .filter((w) => w);
+
+  if (words.length === 0) {
+    return title;
+  }
+
+  // Escape special regex characters in each word
+  const escapedWords = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+  // Create regex pattern to match any of these words (case-insensitive, word boundaries)
+  const pattern = new RegExp('\\b(' + escapedWords.join('|') + ')\\b', 'gi');
+
+  return title.replace(pattern, '').replace(/\s+/g, ' ').trim();
+}
+
 /**
  * Extract year from video filename
  * Returns the year if found, or null
@@ -37,6 +70,9 @@ function extractTitle(filename) {
   // Remove year only if surrounded by spaces (not part of the title)
   // This matches patterns like "Movie Title 2024 Quality" but not "2073" as the title
   title = title.replace(/\s+(19|20)\d{2}\s+/g, ' ');
+
+  // Remove custom words from .env (languages, regional terms, etc.)
+  title = removeCustomWords(title);
 
   // Clean up multiple spaces
   title = title.replace(/\s+/g, ' ').trim();

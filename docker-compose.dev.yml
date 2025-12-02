@@ -1,5 +1,7 @@
 services:
   app:
+    env_file:
+      - .env  # Load environment variables from .env file in development mode
     environment:
       - NODE_ENV=development
     volumes:
@@ -24,5 +26,5 @@ services:
       npm run db:migrate:force &&
       echo '✅ Migrations completed successfully' &&
       echo '🚀 Starting Node.js server in DEVELOPMENT mode with nodemon (hot reload)...' &&
-      npm run dev
+      npm run start
       "

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 require('dotenv').config({ override: true });
+const fs = require('fs');
+const path = require('path');
 const db = require('./services/database');
 const tmdbService = require('./services/tmdbService');
 const SeriesParser = require('./services/seriesParser');
@@ -88,15 +90,35 @@ async function downloadPosters() {
         const posterResult = await tmdbService.downloadAndSavePoster(tmdbData, video.id, type);
 
         if (posterResult) {
-          // Update database
-          await db.updateVideoPoster(video.id, {
-            tmdb_id: tmdbData.id,
-            local_poster_path: posterResult.localPath,
-            poster_status: 'downloaded'
-          });
+          // Verify file actually exists before updating database
+          const fullPath = path.join(__dirname, 'public', posterResult.localPath);
 
-          downloaded++;
-          console.log(`   ✓ Downloaded: ${posterResult.localPath}`);
+          if (!fs.existsSync(fullPath)) {
+            failed++;
+            console.log(`   ✗ File verification failed: ${posterResult.localPath}`);
+
+            // Mark as failed in database
+            await db.updateVideoPoster(video.id, {
+              tmdb_id: tmdbData.id,
+              local_poster_path: null,
+              poster_status: 'failed'
+            });
+          } else {
+            // File verified, now update database
+            const dbSuccess = await db.updateVideoPoster(video.id, {
+              tmdb_id: tmdbData.id,
+              local_poster_path: posterResult.localPath,
+              poster_status: 'downloaded'
+            });
+
+            if (dbSuccess) {
+              downloaded++;
+              console.log(`   ✓ Downloaded: ${posterResult.localPath}`);
+            } else {
+              failed++;
+              console.log(`   ✗ Database update failed for: ${posterResult.localPath}`);
+            }
+          }
         } else {
           failed++;
           console.log(`   ✗ Download failed`);

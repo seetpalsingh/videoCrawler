@@ -28,10 +28,11 @@ services:
     ports:
       - '3000:3000'
     environment:
+      # Production environment variables (hardcoded for production)
       - NODE_ENV=production
       - PORT=3000
       - DB_TYPE=mysql
-      - DB_HOST=mysql
+      - DB_HOST=mysql # Use Docker MySQL container, not remote DB
       - DB_PORT=3306
       - DB_USER=crawler
       - DB_PASSWORD=crawlerpass
@@ -51,6 +52,8 @@ services:
       - POSTER_AUTO_DOWNLOAD=true
       - POSTER_AUTO_DOWNLOAD_DELAY=5000
       - POSTER_BATCH_SIZE=100
+      # Title Cleaning Configuration
+      - TITLE_REMOVE_WORDS=Hindi,Telugu,Tamil,Malayalam,Kannada,Punjabi,Bengali
     volumes:
       # Persist poster images
       - ./public/posters:/app/public/posters
@@ -77,3 +80,9 @@ services:
 
 volumes:
   mysql_data:
+
+networks:
+  default:
+    driver: bridge
+    driver_opts:
+      com.docker.network.driver.mtu: 1400

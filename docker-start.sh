@@ -10,7 +10,7 @@ if [ $? -eq 0 ]; then
     # Check if running in development mode
     if [ "$NODE_ENV" = "development" ]; then
         echo "🚀 Starting Node.js server in DEVELOPMENT mode with nodemon (hot reload)..."
-        npm run dev
+        npm run start
     else
         echo "🚀 Starting Node.js server in PRODUCTION mode..."
         npm start
