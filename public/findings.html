@@ -73,10 +73,27 @@
         align-items: center;
         justify-content: center;
         position: relative;
+        overflow: hidden;
+      }
+      .video-poster .poster-image {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        position: absolute;
+        top: 0;
+        left: 0;
+      }
+      .video-poster .poster-image.tmdb-fallback {
+        /* Optional: add visual indicator for TMDB fallback */
+        opacity: 0.95;
       }
       .video-poster .icon {
         font-size: 48px;
         opacity: 0.3;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
       }
       .video-poster .format-badge {
         position: absolute;
@@ -1069,15 +1086,42 @@
             ? '<span class="subtitles-badge">CC</span>'
             : '';
 
-          // Check if video has a poster
-          const posterStyle = video.local_poster_path
-            ? `background-image: url('${video.local_poster_path}'); background-size: cover; background-position: center;`
-            : '';
-          const posterIcon = video.local_poster_path ? '' : '<span class="icon">🎬</span>';
+          // Build poster HTML with fallback support
+          let posterHTML = '';
+          if (video.local_poster_path) {
+            // Primary: local poster with TMDB fallback
+            const tmdbFallback = video.tmdbPosterPath
+              ? `https://image.tmdb.org/t/p/w500${video.tmdbPosterPath}`
+              : '';
+            posterHTML = `
+              <img
+                src="${video.local_poster_path}"
+                ${tmdbFallback ? `onerror="this.onerror=null; this.src='${tmdbFallback}'; this.classList.add('tmdb-fallback');"` : `onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"`}
+                alt="${video.name}"
+                class="poster-image"
+              />
+              ${!tmdbFallback ? '<span class="icon" style="display:none;">🎬</span>' : ''}
+            `;
+          } else if (video.tmdbPosterPath) {
+            // Only TMDB poster available
+            const tmdbUrl = `https://image.tmdb.org/t/p/w500${video.tmdbPosterPath}`;
+            posterHTML = `
+              <img
+                src="${tmdbUrl}"
+                onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+                alt="${video.name}"
+                class="poster-image tmdb-fallback"
+              />
+              <span class="icon" style="display:none;">🎬</span>
+            `;
+          } else {
+            // No poster available
+            posterHTML = '<span class="icon">🎬</span>';
+          }
 
           card.innerHTML = `
-                    <div class="video-poster" style="${posterStyle}">
-                        ${posterIcon}
+                    <div class="video-poster">
+                        ${posterHTML}
                         ${video.year ? `<span class="year-badge">${video.year}</span>` : ''}
                         <span class="format-badge">${format}</span>
                         ${languageBadge}

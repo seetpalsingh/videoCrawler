@@ -100,6 +100,7 @@ async function downloadPosters() {
             // Mark as failed in database
             await db.updateVideoPoster(video.id, {
               tmdb_id: tmdbData.id,
+              tmdb_poster_path: tmdbData.poster_path, // Save for fallback even if download failed
               local_poster_path: null,
               poster_status: 'failed'
             });
@@ -107,6 +108,7 @@ async function downloadPosters() {
             // File verified, now update database
             const dbSuccess = await db.updateVideoPoster(video.id, {
               tmdb_id: tmdbData.id,
+              tmdb_poster_path: tmdbData.poster_path, // Store TMDB path for fallback
               local_poster_path: posterResult.localPath,
               poster_status: 'downloaded'
             });
@@ -126,6 +128,7 @@ async function downloadPosters() {
           // Mark as failed in database
           await db.updateVideoPoster(video.id, {
             tmdb_id: tmdbData.id,
+            tmdb_poster_path: tmdbData.poster_path, // Save for fallback even if download failed
             local_poster_path: null,
             poster_status: 'failed'
           });

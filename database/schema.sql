@@ -89,8 +89,9 @@ CREATE TABLE IF NOT EXISTS discovered_videos (
     probe_method VARCHAR(50),                   -- How duration was detected
     bytes_downloaded INT DEFAULT 0,             -- Bytes sampled for probe
 
-    -- TMDB Poster Integration (Added: 2025-11-28)
+    -- TMDB Poster Integration (Added: 2025-11-28, Updated: 2025-12-03)
     tmdb_id VARCHAR(50),                        -- The Movie Database ID
+    tmdb_poster_path VARCHAR(500),              -- TMDB poster path for fallback (e.g., /abc123.jpg)
     local_poster_path VARCHAR(500),             -- Path to local poster (e.g., /posters/movies/123_456.jpg)
     poster_status VARCHAR(50) DEFAULT 'pending',-- 'pending', 'downloaded', 'failed', 'unavailable'
     poster_downloaded_at DATETIME,              -- When poster was downloaded
@@ -124,8 +125,9 @@ CREATE TABLE IF NOT EXISTS video_series (
     seasons JSON,                               -- Array of season numbers found
     episodes JSON,                              -- Detailed episode information
 
-    -- TMDB Integration (Added: 2025-11-28)
+    -- TMDB Integration (Added: 2025-11-28, Updated: 2025-12-03)
     tmdb_id VARCHAR(50),                        -- The Movie Database TV Series ID
+    tmdb_poster_path VARCHAR(500),              -- TMDB poster path for fallback
     local_poster_path VARCHAR(500),             -- Local poster path
     backdrop_path VARCHAR(500),                 -- Local backdrop/banner path
     poster_status VARCHAR(50) DEFAULT 'pending',-- 'pending', 'downloaded', 'failed', 'unavailable'

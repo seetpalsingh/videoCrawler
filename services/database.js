@@ -591,6 +591,7 @@ function getVideosMySQL(options = {}) {
         v.has_subtitles as hasSubtitles,
         v.discovered_at as discoveredAt,
         v.tmdb_id as tmdbId,
+        v.tmdb_poster_path as tmdbPosterPath,
         v.local_poster_path as local_poster_path,
         v.poster_status as posterStatus,
         CASE WHEN e.id IS NOT NULL THEN 1 ELSE 0 END as isSeries,
@@ -652,6 +653,7 @@ function getVideosSQLite(options = {}) {
       v.has_subtitles as hasSubtitles,
       v.discovered_at as discoveredAt,
       v.tmdb_id as tmdbId,
+      v.tmdb_poster_path as tmdbPosterPath,
       v.local_poster_path as local_poster_path,
       v.poster_status as posterStatus,
       CASE WHEN e.id IS NOT NULL THEN 1 ELSE 0 END as isSeries,
@@ -1422,6 +1424,7 @@ function updateVideoPosterMySQL(videoId, posterData) {
     const sql = `
       UPDATE discovered_videos
       SET tmdb_id = ?,
+          tmdb_poster_path = ?,
           local_poster_path = ?,
           poster_status = ?,
           poster_downloaded_at = NOW()
@@ -1430,7 +1433,7 @@ function updateVideoPosterMySQL(videoId, posterData) {
 
     db.query(
       sql,
-      [posterData.tmdb_id, posterData.local_poster_path, posterData.poster_status || 'downloaded', videoId],
+      [posterData.tmdb_id, posterData.tmdb_poster_path || null, posterData.local_poster_path, posterData.poster_status || 'downloaded', videoId],
       (err) => {
         if (err) {
           console.error('MySQL poster update error:', err.message);
@@ -1450,6 +1453,7 @@ function updateVideoPosterSQLite(videoId, posterData) {
   const stmt = db.prepare(`
     UPDATE discovered_videos
     SET tmdb_id = ?,
+        tmdb_poster_path = ?,
         local_poster_path = ?,
         poster_status = ?,
         poster_downloaded_at = CURRENT_TIMESTAMP
@@ -1458,6 +1462,7 @@ function updateVideoPosterSQLite(videoId, posterData) {
 
   stmt.run(
     posterData.tmdb_id,
+    posterData.tmdb_poster_path || null,
     posterData.local_poster_path,
     posterData.poster_status || 'downloaded',
     videoId
