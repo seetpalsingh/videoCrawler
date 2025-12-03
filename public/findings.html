@@ -234,6 +234,190 @@
         cursor: not-allowed;
         transform: none;
       }
+
+      /* Filter Panel Styles */
+      .filter-panel {
+        background: #1a1a1a;
+        border: 1px solid #333;
+        border-radius: 8px;
+        margin-bottom: 30px;
+        overflow: hidden;
+      }
+      .filter-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 20px;
+        cursor: pointer;
+        user-select: none;
+        background: #222;
+      }
+      .filter-header:hover {
+        background: #282828;
+      }
+      .filter-title {
+        font-size: 16px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .filter-toggle {
+        color: #888;
+        transition: transform 0.3s;
+      }
+      .filter-toggle.expanded {
+        transform: rotate(180deg);
+      }
+      .filter-content {
+        max-height: 0;
+        overflow: hidden;
+        transition: max-height 0.3s ease-out;
+      }
+      .filter-content.expanded {
+        max-height: 1000px;
+      }
+      .filter-body {
+        padding: 20px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 20px;
+      }
+      .filter-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .filter-label {
+        font-size: 13px;
+        font-weight: 600;
+        color: #ccc;
+        margin-bottom: 4px;
+      }
+      .filter-input {
+        background: #0d0d0d;
+        border: 1px solid #333;
+        color: #fff;
+        padding: 10px;
+        border-radius: 6px;
+        font-size: 14px;
+      }
+      .filter-input:focus {
+        outline: none;
+        border-color: #e50914;
+      }
+      .filter-input::placeholder {
+        color: #666;
+      }
+      .filter-checkbox-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .filter-checkbox {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .filter-checkbox input[type='checkbox'] {
+        width: 18px;
+        height: 18px;
+        cursor: pointer;
+        accent-color: #e50914;
+      }
+      .filter-checkbox label {
+        font-size: 13px;
+        color: #ccc;
+        cursor: pointer;
+      }
+      .filter-range-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .filter-actions {
+        padding: 20px;
+        border-top: 1px solid #333;
+        display: flex;
+        gap: 10px;
+        justify-content: flex-end;
+      }
+      .filter-btn {
+        padding: 10px 24px;
+        border-radius: 6px;
+        border: none;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+      }
+      .filter-btn-primary {
+        background: #e50914;
+        color: #fff;
+      }
+      .filter-btn-primary:hover {
+        background: #f40612;
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(229, 9, 20, 0.4);
+      }
+      .filter-btn-secondary {
+        background: transparent;
+        color: #888;
+        border: 1px solid #333;
+      }
+      .filter-btn-secondary:hover {
+        background: #222;
+        color: #fff;
+      }
+      .active-filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 20px;
+      }
+      .filter-badge {
+        background: #e50914;
+        color: #fff;
+        padding: 6px 12px;
+        border-radius: 20px;
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .filter-badge-remove {
+        cursor: pointer;
+        font-weight: bold;
+        padding: 0 4px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .filter-badge-remove:hover {
+        background: rgba(255, 255, 255, 0.4);
+      }
+      .radio-group {
+        display: flex;
+        gap: 15px;
+      }
+      .radio-option {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+      .radio-option input[type='radio'] {
+        width: 18px;
+        height: 18px;
+        cursor: pointer;
+        accent-color: #e50914;
+      }
+      .radio-option label {
+        font-size: 13px;
+        color: #ccc;
+        cursor: pointer;
+      }
     </style>
   </head>
   <body>
@@ -261,12 +445,213 @@
     </header>
 
     <main>
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
-        <h1 style="margin-bottom: 0;">Discovered Videos</h1>
-        <button id="downloadPostersBtn" class="download-posters-btn" title="Download posters for videos without them (batch of 10)">
+      <div
+        style="
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 30px;
+        "
+      >
+        <h1 style="margin-bottom: 0">Discovered Videos</h1>
+        <button
+          id="downloadPostersBtn"
+          class="download-posters-btn"
+          title="Download posters for videos without them (batch of 10)"
+        >
           📥 Download Posters
         </button>
       </div>
+
+      <!-- Filter Panel -->
+      <div class="filter-panel">
+        <div class="filter-header" id="filterHeader">
+          <div class="filter-title">
+            <span>🔍</span>
+            <span>Filters</span>
+            <span id="filterCount" style="color: #e50914; font-size: 12px"></span>
+          </div>
+          <span class="filter-toggle" id="filterToggle">▼</span>
+        </div>
+        <div class="filter-content" id="filterContent">
+          <div class="filter-body">
+            <!-- Search -->
+            <div class="filter-group">
+              <label class="filter-label">Search</label>
+              <input
+                type="text"
+                id="filterSearch"
+                class="filter-input"
+                placeholder="Search by title or filename..."
+              />
+            </div>
+
+            <!-- Content Type -->
+            <div class="filter-group">
+              <label class="filter-label">Content Type</label>
+              <div class="radio-group">
+                <div class="radio-option">
+                  <input type="radio" id="contentAll" name="contentType" value="all" checked />
+                  <label for="contentAll">All</label>
+                </div>
+                <div class="radio-option">
+                  <input type="radio" id="contentMovie" name="contentType" value="movie" />
+                  <label for="contentMovie">Movies</label>
+                </div>
+                <div class="radio-option">
+                  <input type="radio" id="contentSeries" name="contentType" value="series" />
+                  <label for="contentSeries">TV Series</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Format -->
+            <div class="filter-group">
+              <label class="filter-label">Format</label>
+              <div class="filter-checkbox-group">
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="formatMp4" value="mp4" />
+                  <label for="formatMp4">MP4</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="formatMkv" value="mkv" />
+                  <label for="formatMkv">MKV</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="formatAvi" value="avi" />
+                  <label for="formatAvi">AVI</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="formatMov" value="mov" />
+                  <label for="formatMov">MOV</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="formatWebm" value="webm" />
+                  <label for="formatWebm">WEBM</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Year -->
+            <div class="filter-group">
+              <label class="filter-label">Year</label>
+              <select id="filterYear" class="filter-input">
+                <option value="">All Years</option>
+                <option value="2025">2025</option>
+                <option value="2024">2024</option>
+                <option value="2023">2023</option>
+                <option value="2022">2022</option>
+                <option value="2021">2021</option>
+                <option value="2020">2020</option>
+                <option value="2019">2019</option>
+                <option value="2018">2018</option>
+                <option value="2017">2017</option>
+                <option value="2016">2016</option>
+                <option value="2015">2015</option>
+                <option value="2014">2014</option>
+                <option value="2013">2013</option>
+                <option value="2012">2012</option>
+                <option value="2011">2011</option>
+                <option value="2010">2010</option>
+                <option value="2009">2009</option>
+                <option value="2008">2008</option>
+                <option value="2007">2007</option>
+                <option value="2006">2006</option>
+                <option value="2005">2005</option>
+                <option value="2004">2004</option>
+                <option value="2003">2003</option>
+                <option value="2002">2002</option>
+                <option value="2001">2001</option>
+                <option value="2000">2000</option>
+              </select>
+            </div>
+
+            <!-- Language -->
+            <div class="filter-group">
+              <label class="filter-label">Language</label>
+              <div class="filter-checkbox-group">
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langEn" value="en" />
+                  <label for="langEn">English</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langEs" value="es" />
+                  <label for="langEs">Spanish</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langFr" value="fr" />
+                  <label for="langFr">French</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langDe" value="de" />
+                  <label for="langDe">German</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langIt" value="it" />
+                  <label for="langIt">Italian</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langJa" value="ja" />
+                  <label for="langJa">Japanese</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langKo" value="ko" />
+                  <label for="langKo">Korean</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langZh" value="zh" />
+                  <label for="langZh">Chinese</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langPt" value="pt" />
+                  <label for="langPt">Portuguese</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="langHi" value="hi" />
+                  <label for="langHi">Hindi</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtitles & Quality -->
+            <div class="filter-group">
+              <label class="filter-label">Options</label>
+              <div class="filter-checkbox-group">
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="hasSubtitles" />
+                  <label for="hasSubtitles">Has Subtitles</label>
+                </div>
+                <div class="filter-checkbox">
+                  <input type="checkbox" id="meetsCriteria" />
+                  <label for="meetsCriteria">Meets Quality Criteria</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sort By -->
+            <div class="filter-group">
+              <label class="filter-label">Sort By</label>
+              <select id="sortBy" class="filter-input">
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="title">Title (A-Z)</option>
+                <option value="size">Largest Size</option>
+                <option value="duration">Longest Duration</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Filter Actions -->
+          <div class="filter-actions">
+            <button class="filter-btn filter-btn-secondary" id="clearFilters">Clear All</button>
+            <button class="filter-btn filter-btn-primary" id="applyFilters">Apply Filters</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Filters Display -->
+      <div class="active-filters" id="activeFilters"></div>
+
       <div class="stats" id="stats" style="display: none">
         <div class="stat-card">
           <div class="stat-value" id="totalVideos">0</div>
@@ -291,9 +676,13 @@
       <!-- Pagination -->
       <div class="pagination" id="pagination" style="display: none">
         <span class="pagination-info" id="paginationInfo"></span>
-        <button class="pagination-btn" id="prevBtn" onclick="goToPage(currentPage - 1)">Previous</button>
+        <button class="pagination-btn" id="prevBtn" onclick="goToPage(currentPage - 1)">
+          Previous
+        </button>
         <div class="page-numbers" id="pageNumbers"></div>
-        <button class="pagination-btn" id="nextBtn" onclick="goToPage(currentPage + 1)">Next</button>
+        <button class="pagination-btn" id="nextBtn" onclick="goToPage(currentPage + 1)">
+          Next
+        </button>
       </div>
     </main>
 
@@ -305,6 +694,208 @@
       let totalCount = 0;
       let totalPages = 0;
       let allVideosForStats = [];
+      let currentFilters = {};
+
+      // ============ FILTER FUNCTIONALITY ============
+
+      // Toggle filter panel
+      const filterHeader = document.getElementById('filterHeader');
+      const filterContent = document.getElementById('filterContent');
+      const filterToggle = document.getElementById('filterToggle');
+
+      filterHeader.addEventListener('click', () => {
+        filterContent.classList.toggle('expanded');
+        filterToggle.classList.toggle('expanded');
+      });
+
+      // Collect current filter values from form
+      function getFilterValues() {
+        const filters = {};
+
+        // Search
+        const search = document.getElementById('filterSearch').value.trim();
+        if (search) filters.search = search;
+
+        // Content Type
+        const contentType = document.querySelector('input[name="contentType"]:checked').value;
+        if (contentType !== 'all') filters.contentType = contentType;
+
+        // Formats
+        const formats = [];
+        document
+          .querySelectorAll('#formatMp4, #formatMkv, #formatAvi, #formatMov, #formatWebm')
+          .forEach((checkbox) => {
+            if (checkbox.checked) formats.push(checkbox.value);
+          });
+        if (formats.length > 0) filters.formats = formats.join(',');
+
+        // Year
+        const year = document.getElementById('filterYear').value;
+        if (year) {
+          filters.yearMin = year;
+          filters.yearMax = year;
+        }
+
+        // Languages
+        const languages = [];
+        document
+          .querySelectorAll(
+            '#langEn, #langEs, #langFr, #langDe, #langIt, #langJa, #langKo, #langZh, #langPt, #langHi'
+          )
+          .forEach((checkbox) => {
+            if (checkbox.checked) languages.push(checkbox.value);
+          });
+        if (languages.length > 0) filters.languages = languages.join(',');
+
+        // Subtitles
+        const hasSubtitles = document.getElementById('hasSubtitles');
+        if (hasSubtitles.checked) filters.hasSubtitles = 'true';
+
+        // Quality
+        const meetsCriteria = document.getElementById('meetsCriteria');
+        if (meetsCriteria.checked) filters.meetsCriteria = 'true';
+
+        // Sort By
+        const sortBy = document.getElementById('sortBy').value;
+        if (sortBy !== 'newest') filters.sortBy = sortBy;
+
+        return filters;
+      }
+
+      // Apply filters
+      document.getElementById('applyFilters').addEventListener('click', () => {
+        currentFilters = getFilterValues();
+        currentPage = 1;
+        loadVideos(1);
+        updateActiveFiltersDisplay();
+        updateFilterCount();
+      });
+
+      // Clear all filters
+      document.getElementById('clearFilters').addEventListener('click', () => {
+        // Reset all form inputs
+        document.getElementById('filterSearch').value = '';
+        document.getElementById('contentAll').checked = true;
+        document
+          .querySelectorAll('.filter-checkbox input[type="checkbox"]')
+          .forEach((cb) => (cb.checked = false));
+        document.getElementById('filterYear').value = '';
+        document
+          .querySelectorAll(
+            '#langEn, #langEs, #langFr, #langDe, #langIt, #langJa, #langKo, #langZh, #langPt, #langHi'
+          )
+          .forEach((cb) => (cb.checked = false));
+        document.getElementById('hasSubtitles').checked = false;
+        document.getElementById('meetsCriteria').checked = false;
+        document.getElementById('sortBy').value = 'newest';
+
+        currentFilters = {};
+        currentPage = 1;
+        loadVideos(1);
+        updateActiveFiltersDisplay();
+        updateFilterCount();
+      });
+
+      // Update active filters display
+      function updateActiveFiltersDisplay() {
+        const container = document.getElementById('activeFilters');
+        container.innerHTML = '';
+
+        const filters = currentFilters;
+        const badges = [];
+
+        if (filters.search) {
+          badges.push({ label: `Search: "${filters.search}"`, key: 'search' });
+        }
+        if (filters.contentType) {
+          badges.push({ label: `Type: ${filters.contentType}`, key: 'contentType' });
+        }
+        if (filters.formats) {
+          badges.push({ label: `Format: ${filters.formats.toUpperCase()}`, key: 'formats' });
+        }
+        if (filters.yearMin && filters.yearMax && filters.yearMin === filters.yearMax) {
+          badges.push({ label: `Year: ${filters.yearMin}`, key: 'year' });
+        }
+        if (filters.languages) {
+          badges.push({ label: `Lang: ${filters.languages}`, key: 'languages' });
+        }
+        if (filters.hasSubtitles) {
+          badges.push({ label: 'Has Subtitles', key: 'hasSubtitles' });
+        }
+        if (filters.meetsCriteria) {
+          badges.push({ label: 'Quality', key: 'meetsCriteria' });
+        }
+        if (filters.sortBy && filters.sortBy !== 'newest') {
+          badges.push({ label: `Sort: ${filters.sortBy}`, key: 'sortBy' });
+        }
+
+        badges.forEach((badge) => {
+          const el = document.createElement('div');
+          el.className = 'filter-badge';
+          el.innerHTML = `
+            ${badge.label}
+            <span class="filter-badge-remove" data-key="${badge.key}">×</span>
+          `;
+          container.appendChild(el);
+        });
+
+        // Add click handlers to remove badges
+        container.querySelectorAll('.filter-badge-remove').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            removeFilter(btn.dataset.key);
+          });
+        });
+      }
+
+      // Remove specific filter
+      function removeFilter(key) {
+        if (key === 'search') {
+          document.getElementById('filterSearch').value = '';
+          delete currentFilters.search;
+        } else if (key === 'contentType') {
+          document.getElementById('contentAll').checked = true;
+          delete currentFilters.contentType;
+        } else if (key === 'formats') {
+          document
+            .querySelectorAll('#formatMp4, #formatMkv, #formatAvi, #formatMov, #formatWebm')
+            .forEach((cb) => (cb.checked = false));
+          delete currentFilters.formats;
+        } else if (key === 'year') {
+          document.getElementById('filterYear').value = '';
+          delete currentFilters.yearMin;
+          delete currentFilters.yearMax;
+        } else if (key === 'languages') {
+          document
+            .querySelectorAll(
+              '#langEn, #langEs, #langFr, #langDe, #langIt, #langJa, #langKo, #langZh, #langPt, #langHi'
+            )
+            .forEach((cb) => (cb.checked = false));
+          delete currentFilters.languages;
+        } else if (key === 'hasSubtitles') {
+          document.getElementById('hasSubtitles').checked = false;
+          delete currentFilters.hasSubtitles;
+        } else if (key === 'meetsCriteria') {
+          document.getElementById('meetsCriteria').checked = false;
+          delete currentFilters.meetsCriteria;
+        } else if (key === 'sortBy') {
+          document.getElementById('sortBy').value = 'newest';
+          delete currentFilters.sortBy;
+        }
+
+        loadVideos(1);
+        updateActiveFiltersDisplay();
+        updateFilterCount();
+      }
+
+      // Update filter count badge
+      function updateFilterCount() {
+        const count = Object.keys(currentFilters).length;
+        const badge = document.getElementById('filterCount');
+        badge.textContent = count > 0 ? `(${count})` : '';
+      }
+
+      // ============ END FILTER FUNCTIONALITY ============
 
       // Get page from URL parameter
       function getPageFromURL() {
@@ -322,15 +913,32 @@
 
       async function loadVideos(page = 1) {
         try {
+          // Show loading, hide everything else
+          document.getElementById('loading').style.display = 'block';
+          document.getElementById('emptyState').style.display = 'none';
+          document.getElementById('stats').style.display = 'none';
+          document.getElementById('pagination').style.display = 'none';
+
           const offset = (page - 1) * ITEMS_PER_PAGE;
-          const response = await fetch(`${API_BASE_URL}/api/videos?limit=${ITEMS_PER_PAGE}&offset=${offset}`);
+
+          // Build query string with filters
+          const params = new URLSearchParams({
+            limit: ITEMS_PER_PAGE,
+            offset: offset,
+          });
+
+          // Add all current filters to params
+          Object.keys(currentFilters).forEach((key) => {
+            params.append(key, currentFilters[key]);
+          });
+
+          const response = await fetch(`${API_BASE_URL}/api/videos?${params.toString()}`);
           const data = await response.json();
           document.getElementById('loading').style.display = 'none';
 
           if (data.success && data.totalCount > 0) {
-
             console.log(data);
-            
+
             currentPage = page;
             totalCount = data.totalCount;
             totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE);
@@ -349,14 +957,29 @@
 
             document.getElementById('stats').style.display = 'flex';
             document.getElementById('totalVideos').textContent = totalCount;
-            document.getElementById('totalSize').textContent = formatTotalSize(allVideosForStats.length > 0 ? allVideosForStats : data.videos);
+
+            // Show filtered count if filters are active
+            const totalLabel = document.querySelector('#stats .stat-card:first-child .stat-label');
+            if (Object.keys(currentFilters).length > 0) {
+              totalLabel.textContent = 'Filtered Results';
+            } else {
+              totalLabel.textContent = 'Total Videos';
+            }
+
+            document.getElementById('totalSize').textContent = formatTotalSize(
+              allVideosForStats.length > 0 ? allVideosForStats : data.videos
+            );
             displayVideos(data.videos);
             updatePagination();
           } else {
+            // No results found - clear the video grid and show empty state
+            document.getElementById('videoGrid').innerHTML = '';
             document.getElementById('emptyState').style.display = 'block';
           }
         } catch (error) {
+          console.error('Error loading videos:', error);
           document.getElementById('loading').style.display = 'none';
+          document.getElementById('videoGrid').innerHTML = '';
           document.getElementById('emptyState').style.display = 'block';
         }
       }
@@ -422,9 +1045,13 @@
           let languageBadge = '';
           if (video.languages) {
             try {
-              const langs = typeof video.languages === 'string' ? JSON.parse(video.languages) : video.languages;
+              const langs =
+                typeof video.languages === 'string' ? JSON.parse(video.languages) : video.languages;
               if (langs && langs.length > 0) {
-                const langCodes = langs.map(l => l.code).join(', ').toUpperCase();
+                const langCodes = langs
+                  .map((l) => l.code)
+                  .join(', ')
+                  .toUpperCase();
                 languageBadge = `<span class="language-badge">${langCodes}</span>`;
               }
             } catch (e) {
@@ -438,7 +1065,9 @@
           }
 
           // Subtitles badge
-          const subtitlesBadge = video.hasSubtitles ? '<span class="subtitles-badge">CC</span>' : '';
+          const subtitlesBadge = video.hasSubtitles
+            ? '<span class="subtitles-badge">CC</span>'
+            : '';
 
           // Check if video has a poster
           const posterStyle = video.local_poster_path
@@ -491,16 +1120,19 @@
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                retryUnavailable: true,  // Also retry videos marked as unavailable
-                batchSize: 10
-              })
+                retryUnavailable: true, // Also retry videos marked as unavailable
+                batchSize: 10,
+              }),
             });
 
             const result = await response.json();
 
             if (result.success) {
               if (result.count > 0) {
-                toast.success(`Downloading posters for ${result.count} videos. Auto-reloading every minute...`, 5000);
+                toast.success(
+                  `Downloading posters for ${result.count} videos. Auto-reloading every minute...`,
+                  5000
+                );
 
                 // Start auto-reload interval (every 60 seconds)
                 reloadInterval = setInterval(async () => {

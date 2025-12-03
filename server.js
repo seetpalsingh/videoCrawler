@@ -397,28 +397,105 @@ app.get('/api/crawl/stream', async (req, res) => {
 
 /**
  * GET /api/videos
- * Get discovered videos from database
+ * Get discovered videos from database with optional filters
+ * Query parameters:
+ *   - limit: Number of videos per page (default: 500)
+ *   - offset: Offset for pagination (default: 0)
+ *   - search: Text search in title/rawName
+ *   - contentType: 'movie', 'series', or 'all' (default: 'all')
+ *   - formats: Comma-separated file formats (e.g., 'mp4,mkv')
+ *   - yearMin, yearMax: Year range
+ *   - durationMin, durationMax: Duration range in seconds
+ *   - sizeMin, sizeMax: File size range in bytes
+ *   - languages: Comma-separated language codes
+ *   - hasSubtitles: 'true' or 'false'
+ *   - meetsCriteria: 'true' or 'false'
+ *   - sortBy: 'newest', 'oldest', 'title', 'size', 'duration' (default: 'newest')
  */
 app.get('/api/videos', async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit) || 500; // Increased default from 100 to 500
+    const limit = parseInt(req.query.limit) || 500;
     const offset = parseInt(req.query.offset) || 0;
 
+    // Parse filter parameters
+    const filters = {};
+
+    if (req.query.search) {
+      filters.search = req.query.search.trim();
+    }
+
+    if (req.query.contentType && req.query.contentType !== 'all') {
+      filters.contentType = req.query.contentType;
+    }
+
+    if (req.query.formats) {
+      filters.formats = req.query.formats.split(',').map(f => f.trim().toLowerCase());
+    }
+
+    if (req.query.yearMin) {
+      filters.yearMin = parseInt(req.query.yearMin);
+    }
+
+    if (req.query.yearMax) {
+      filters.yearMax = parseInt(req.query.yearMax);
+    }
+
+    if (req.query.durationMin) {
+      filters.durationMin = parseFloat(req.query.durationMin);
+    }
+
+    if (req.query.durationMax) {
+      filters.durationMax = parseFloat(req.query.durationMax);
+    }
+
+    if (req.query.sizeMin) {
+      filters.sizeMin = parseInt(req.query.sizeMin);
+    }
+
+    if (req.query.sizeMax) {
+      filters.sizeMax = parseInt(req.query.sizeMax);
+    }
+
+    if (req.query.languages) {
+      filters.languages = req.query.languages.split(',').map(l => l.trim().toLowerCase());
+    }
+
+    if (req.query.hasSubtitles !== undefined) {
+      filters.hasSubtitles = req.query.hasSubtitles === 'true';
+    }
+
+    if (req.query.meetsCriteria !== undefined) {
+      filters.meetsCriteria = req.query.meetsCriteria === 'true';
+    }
+
+    if (req.query.sortBy) {
+      filters.sortBy = req.query.sortBy;
+    }
+
     if (dbEnabled) {
-      const videos = await db.getVideos({ limit, offset });
-      const totalCount = await db.getTotalVideoCount();
-      res.json({ success: true, videos, totalCount, source: 'database' });
+      const videos = await db.getVideos({ limit, offset, filters });
+      const totalCount = await db.getTotalVideoCount({ filters });
+      res.json({
+        success: true,
+        videos,
+        totalCount,
+        filteredCount: totalCount,
+        source: 'database',
+        appliedFilters: filters
+      });
     } else {
-      // Fallback to in-memory
+      // Fallback to in-memory (no filtering support in memory mode)
       const allVideos = crawlHistory.flatMap((h) => h.videos || []);
       res.json({
         success: true,
         videos: allVideos.slice(offset, offset + limit),
         totalCount: allVideos.length,
+        filteredCount: allVideos.length,
         source: 'memory',
       });
     }
   } catch (error) {
+    console.error('Error in /api/videos:', error);
     res.status(500).json({ success: false, error: error.message });
   }
 });

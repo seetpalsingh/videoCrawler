@@ -454,12 +454,121 @@ function getVideos(options = {}) {
 }
 
 /**
+ * Build WHERE clause for filters
+ */
+function buildWhereClause(filters) {
+  const conditions = [];
+  const params = [];
+
+  // Search filter (title or rawName)
+  if (filters.search) {
+    conditions.push('(v.title LIKE ? OR v.raw_name LIKE ?)');
+    const searchTerm = `%${filters.search}%`;
+    params.push(searchTerm, searchTerm);
+  }
+
+  // Content type filter
+  if (filters.contentType === 'movie') {
+    conditions.push('e.id IS NULL');
+  } else if (filters.contentType === 'series') {
+    conditions.push('e.id IS NOT NULL');
+  }
+
+  // Format filter
+  if (filters.formats && filters.formats.length > 0) {
+    const formatPlaceholders = filters.formats.map(() => '?').join(',');
+    conditions.push(`v.file_format IN (${formatPlaceholders})`);
+    params.push(...filters.formats);
+  }
+
+  // Year range filter
+  if (filters.yearMin) {
+    conditions.push('CAST(v.year AS UNSIGNED) >= ?');
+    params.push(parseInt(filters.yearMin));
+  }
+  if (filters.yearMax) {
+    conditions.push('CAST(v.year AS UNSIGNED) <= ?');
+    params.push(parseInt(filters.yearMax));
+  }
+
+  // Duration range filter (in seconds)
+  if (filters.durationMin) {
+    conditions.push('v.duration_seconds >= ?');
+    params.push(parseFloat(filters.durationMin));
+  }
+  if (filters.durationMax) {
+    conditions.push('v.duration_seconds <= ?');
+    params.push(parseFloat(filters.durationMax));
+  }
+
+  // Size range filter (in bytes)
+  if (filters.sizeMin) {
+    conditions.push('v.content_length >= ?');
+    params.push(parseInt(filters.sizeMin));
+  }
+  if (filters.sizeMax) {
+    conditions.push('v.content_length <= ?');
+    params.push(parseInt(filters.sizeMax));
+  }
+
+  // Language filter
+  if (filters.languages && filters.languages.length > 0) {
+    const languageConditions = filters.languages.map(() => 'v.language_code = ? OR v.languages LIKE ?');
+    conditions.push(`(${languageConditions.join(' OR ')})`);
+    filters.languages.forEach(lang => {
+      params.push(lang, `%${lang}%`);
+    });
+  }
+
+  // Subtitles filter
+  if (filters.hasSubtitles !== undefined) {
+    conditions.push('v.has_subtitles = ?');
+    params.push(filters.hasSubtitles ? 1 : 0);
+  }
+
+  // Quality filter
+  if (filters.meetsCriteria !== undefined) {
+    conditions.push('v.meets_criteria = ?');
+    params.push(filters.meetsCriteria ? 1 : 0);
+  }
+
+  return { conditions, params };
+}
+
+/**
+ * Build ORDER BY clause
+ */
+function buildOrderByClause(sortBy) {
+  switch (sortBy) {
+    case 'oldest':
+      return 'v.discovered_at ASC';
+    case 'title':
+      return 'v.title ASC';
+    case 'size':
+      return 'v.content_length DESC';
+    case 'duration':
+      return 'v.duration_seconds DESC';
+    case 'newest':
+    default:
+      return 'v.discovered_at DESC';
+  }
+}
+
+/**
  * Get videos from MySQL
  */
 function getVideosMySQL(options = {}) {
   return new Promise((resolve, reject) => {
     const limit = options.limit || 100;
     const offset = options.offset || 0;
+    const filters = options.filters || {};
+
+    // Build WHERE clause
+    const { conditions, params } = buildWhereClause(filters);
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    // Build ORDER BY clause
+    const orderByClause = buildOrderByClause(filters.sortBy);
 
     const sql = `
       SELECT
@@ -491,11 +600,12 @@ function getVideosMySQL(options = {}) {
       FROM discovered_videos v
       LEFT JOIN video_episodes e ON v.id = e.video_id
       LEFT JOIN video_series s ON e.series_id = s.id
-      ORDER BY v.discovered_at DESC
+      ${whereClause}
+      ORDER BY ${orderByClause}
       LIMIT ? OFFSET ?
     `;
 
-    db.query(sql, [limit, offset], (err, results) => {
+    db.query(sql, [...params, limit, offset], (err, results) => {
       if (err) {
         console.error('MySQL query error:', err.message);
         reject(err);
@@ -512,8 +622,16 @@ function getVideosMySQL(options = {}) {
 function getVideosSQLite(options = {}) {
   const limit = options.limit || 100;
   const offset = options.offset || 0;
+  const filters = options.filters || {};
 
-  const stmt = db.prepare(`
+  // Build WHERE clause
+  const { conditions, params } = buildWhereClause(filters);
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  // Build ORDER BY clause
+  const orderByClause = buildOrderByClause(filters.sortBy);
+
+  const sql = `
     SELECT
       v.id,
       v.source_url as discoveredFrom,
@@ -543,24 +661,26 @@ function getVideosSQLite(options = {}) {
     FROM discovered_videos v
     LEFT JOIN video_episodes e ON v.id = e.video_id
     LEFT JOIN video_series s ON e.series_id = s.id
-    ORDER BY v.discovered_at DESC
+    ${whereClause}
+    ORDER BY ${orderByClause}
     LIMIT ? OFFSET ?
-  `);
+  `;
 
-  return stmt.all(limit, offset);
+  const stmt = db.prepare(sql);
+  return stmt.all(...params, limit, offset);
 }
 
 /**
  * Get total video count
  */
-function getTotalVideoCount() {
+function getTotalVideoCount(options = {}) {
   if (!db) return 0;
 
   try {
     if (dbType === 'mysql') {
-      return getTotalVideoCountMySQL();
+      return getTotalVideoCountMySQL(options);
     } else {
-      return getTotalVideoCountSQLite();
+      return getTotalVideoCountSQLite(options);
     }
   } catch (error) {
     console.error('Error fetching video count:', error.message);
@@ -571,9 +691,21 @@ function getTotalVideoCount() {
 /**
  * Get total count from MySQL
  */
-function getTotalVideoCountMySQL() {
+function getTotalVideoCountMySQL(options = {}) {
   return new Promise((resolve) => {
-    db.query('SELECT COUNT(*) as count FROM discovered_videos', (err, results) => {
+    const filters = options.filters || {};
+    const { conditions, params } = buildWhereClause(filters);
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    const sql = `
+      SELECT COUNT(DISTINCT v.id) as count
+      FROM discovered_videos v
+      LEFT JOIN video_episodes e ON v.id = e.video_id
+      LEFT JOIN video_series s ON e.series_id = s.id
+      ${whereClause}
+    `;
+
+    db.query(sql, params, (err, results) => {
       if (err) {
         console.error('MySQL count query error:', err.message);
         resolve(0);
@@ -587,9 +719,21 @@ function getTotalVideoCountMySQL() {
 /**
  * Get total count from SQLite
  */
-function getTotalVideoCountSQLite() {
-  const stmt = db.prepare('SELECT COUNT(*) as count FROM discovered_videos');
-  const result = stmt.get();
+function getTotalVideoCountSQLite(options = {}) {
+  const filters = options.filters || {};
+  const { conditions, params } = buildWhereClause(filters);
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  const sql = `
+    SELECT COUNT(DISTINCT v.id) as count
+    FROM discovered_videos v
+    LEFT JOIN video_episodes e ON v.id = e.video_id
+    LEFT JOIN video_series s ON e.series_id = s.id
+    ${whereClause}
+  `;
+
+  const stmt = db.prepare(sql);
+  const result = stmt.get(...params);
   return result.count;
 }
 
